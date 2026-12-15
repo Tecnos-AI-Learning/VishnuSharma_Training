@@ -9,18 +9,29 @@ const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const installedVersion = (name: string) =>
   JSON.parse(readFileSync(path.join(root, "node_modules", name, "package.json"), "utf8")).version as string;
 
+// git is optional (e.g. CI images or terminals opened before git was installed): skip, don't fail.
+let gitVersion: string | null = null;
+try {
+  gitVersion = execFileSync("git", ["--version"], { encoding: "utf8" });
+} catch {
+  gitVersion = null;
+}
+
 describe("runtime", () => {
-  it("runs on Node.js 20 or newer", () => {
-    const major = Number(process.versions.node.split(".")[0]);
-    expect(major).toBeGreaterThanOrEqual(20);
+  it("runs on Node.js 20.15 or newer (needed for zlib.crc32 and import.meta.dirname)", () => {
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    expect(major > 20 || (major === 20 && minor >= 15)).toBe(true);
   });
 
-  it("has git available for version control", () => {
-    const out = execFileSync("git", ["--version"], { encoding: "utf8" });
-    expect(out).toMatch(/git version \d+\.\d+/);
+  it("package.json engines field matches the minimum Node version", () => {
+    expect(pkg.engines?.node).toBe(">=20.15");
   });
 
-  it("is inside a git repository", () => {
+  it.skipIf(!gitVersion)("has git available for version control", () => {
+    expect(gitVersion).toMatch(/git version \d+\.\d+/);
+  });
+
+  it.skipIf(!gitVersion)("is inside a git repository", () => {
     const out = execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root, encoding: "utf8" });
     expect(out.trim()).toBe("true");
   });

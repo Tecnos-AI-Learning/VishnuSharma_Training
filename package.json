@@ -9,7 +9,10 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:live": "vitest run tests/setup/claude-live.test.ts"
+    "test:live": "node scripts/test-live.mjs"
+  },
+  "engines": {
+    "node": ">=20.15"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
