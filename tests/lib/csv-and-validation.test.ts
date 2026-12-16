@@ -60,6 +60,7 @@ const valid = {
   prefecture: "Tokyo",
   municipality: "Shinjuku-ku",
   preferredLanguage: "en",
+  hrContactId: "hr-user-1",
 };
 
 describe("employee form validation", () => {
@@ -86,7 +87,7 @@ describe("employee form validation", () => {
     const r = parseEmployeeForm(form({}));
     expect(r.success).toBe(false);
     if (r.success) return;
-    for (const f of ["fullName", "email", "nationality", "startDate", "visaType", "prefecture", "municipality", "preferredLanguage"]) {
+    for (const f of ["fullName", "email", "nationality", "startDate", "visaType", "prefecture", "municipality", "preferredLanguage", "hrContactId"]) {
       expect(r.fieldErrors, f).toHaveProperty(f);
     }
   });
@@ -97,6 +98,7 @@ describe("employee form validation", () => {
     ["startDate", "next monday", /valid date/],
     ["moveInDate", "31/12/2026", /valid date/],
     ["preferredLanguage", "fr", /English or Japanese/],
+    ["hrContactId", "  ", /HR contact/],
     ["fullName", "x".repeat(101), /100 characters/],
   ])("rejects %s = %j", (field, value, message) => {
     const r = parseEmployeeForm(form({ ...valid, [field]: value }));

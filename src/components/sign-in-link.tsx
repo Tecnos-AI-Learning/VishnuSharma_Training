@@ -36,7 +36,7 @@ export function SignInLinkPanel({
       {state.link && (
         <div className="space-y-2 rounded-md border border-emerald-200 bg-emerald-50 p-3">
           <p className="text-sm text-emerald-900">
-            Send this link to the hire. It works once, until {state.expiresAt?.slice(0, 10)}. It won&apos;t be shown
+            Send this link to them. It works once, until {state.expiresAt?.slice(0, 10)}. It won&apos;t be shown
             again; earlier links no longer work.
           </p>
           <div className="flex gap-2">

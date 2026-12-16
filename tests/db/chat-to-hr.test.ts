@@ -48,21 +48,21 @@ describe("Ask HR (a message straight to HR)", () => {
     const [e] = await escalationsOf(conversationId);
     expect(e).toMatchObject({ reason: "requested", status: "OPEN", summary: "Can I take two days off next week for a family event?" });
     expect(sentByHire(e.reason)).toBe(true);
-    expect((await getInboxItem(db, e.id))?.question).toBe("Can I take two days off next week for a family event?");
+    expect((await getInboxItem(db, e.id, hrId))?.question).toBe("Can I take two days off next week for a family event?");
   });
 
   it("further messages join the open question instead of opening new ones, and HR sees 'new message'", async () => {
     const { conversationId } = await sendToHr(db, { employeeId: ana, text: "Who do I give my new bank details to?" });
     const [e] = await escalationsOf(conversationId);
-    expect((await listInbox(db, "OPEN")).find((x) => x.id === e.id)?.newMessage).toBe(false);
+    expect((await listInbox(db, hrId, "OPEN")).find((x) => x.id === e.id)?.newMessage).toBe(false);
 
     const again = await sendToHr(db, { employeeId: ana, conversationId, text: "It's for my salary payments." });
     expect(again.openedQuestion).toBe(false);
     expect(await escalationsOf(conversationId)).toHaveLength(1);
-    expect((await listInbox(db, "OPEN")).find((x) => x.id === e.id)?.newMessage).toBe(true);
+    expect((await listInbox(db, hrId, "OPEN")).find((x) => x.id === e.id)?.newMessage).toBe(true);
 
     await replyToEscalation(db, e.id, { text: "Send them to payroll@example.com.", authorId: hrId });
-    const row = (await listInbox(db, "OPEN")).find((x) => x.id === e.id);
+    const row = (await listInbox(db, hrId, "OPEN")).find((x) => x.id === e.id);
     expect(row).toMatchObject({ newMessage: false, replied: true });
   });
 
@@ -92,7 +92,7 @@ describe("follow-ups after HR replies", () => {
       ["requested", "CLOSED"],
       ["follow_up", "OPEN"],
     ]);
-    expect((await getInboxItem(db, all[1].id))?.question).toBe("Where do I find the route form?");
+    expect((await getInboxItem(db, all[1].id, hrId))?.question).toBe("Where do I find the route form?");
   });
 
   it("the assistant sees messages to HR as context, marked as such", async () => {
@@ -125,7 +125,7 @@ describe("Send this answer to HR", () => {
     const [e] = await escalationsOf(r.conversationId);
     expect(e.reason).toBe("requested");
     expect(e.summary).toContain("Can I work from home on Fridays?");
-    expect((await getInboxItem(db, e.id))?.question).toBe("Can I work from home on Fridays?");
+    expect((await getInboxItem(db, e.id, hrId))?.question).toBe("Can I work from home on Fridays?");
 
     // A second click doesn't create a duplicate.
     expect(await sendAnswerToHr(db, { employeeId: ana, messageId: answer.id })).toMatchObject({ alreadySent: true });

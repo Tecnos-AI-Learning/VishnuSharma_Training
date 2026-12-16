@@ -21,6 +21,9 @@ export default function HrLayout({ children }: LayoutProps<"/hr">) {
             <Link href="/hr/documents" className="text-zinc-700 hover:text-sky-800">
               Documents
             </Link>
+            <Link href="/hr/team" className="text-zinc-700 hover:text-sky-800">
+              HR team
+            </Link>
             <Suspense fallback={<InboxLinkPlain />}>
               <InboxLink />
             </Suspense>

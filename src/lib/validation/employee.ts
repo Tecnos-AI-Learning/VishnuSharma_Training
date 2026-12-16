@@ -54,6 +54,8 @@ export const EmployeeFormSchema = z.object({
   municipality: requiredText("City / ward", 80),
   hasDependents: z.boolean(),
   preferredLanguage: z.enum(["en", "ja"], { error: "Choose English or Japanese" }),
+  /** The HR user who looks after the hire (checked to be an HR user when saving). */
+  hrContactId: z.string({ error: "Choose the hire's HR contact" }).trim().min(1, "Choose the hire's HR contact").max(64),
 });
 
 export type EmployeeInput = z.output<typeof EmployeeFormSchema>;
@@ -72,6 +74,7 @@ export const EMPLOYEE_FIELDS = [
   "municipality",
   "hasDependents",
   "preferredLanguage",
+  "hrContactId",
 ] as const;
 
 /** The raw strings from a submitted form, so the form can be re-filled after an error. */

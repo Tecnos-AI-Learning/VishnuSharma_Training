@@ -41,6 +41,7 @@ async function newHire() {
     municipality: "Minato-ku",
     hasDependents: false,
     preferredLanguage: "ja",
+    hrContactId: hrId,
   });
   return { employeeId: employee.id, userId: employee.userId!, email: employee.email };
 }

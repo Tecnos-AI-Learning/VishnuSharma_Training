@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireHr } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { changeTaskStatus, createEmployee, DuplicateEmailError, setEmployeeStatus, updateEmployee } from "@/lib/employees";
+import { changeTaskStatus, createEmployee, DuplicateEmailError, setEmployeeStatus, UnknownHrContactError, updateEmployee } from "@/lib/employees";
 import { formValues, parseEmployeeForm } from "@/lib/validation/employee";
 import { appBaseUrl } from "@/lib/app-url";
 import { createSetupToken } from "@/lib/sessions";
@@ -48,6 +48,9 @@ export async function createEmployeeAction(_prev: EmployeeFormState, formData: F
     if (err instanceof DuplicateEmailError) {
       return { status: "error", message: err.message, fieldErrors: { email: [err.message] }, values: formValues(formData) };
     }
+    if (err instanceof UnknownHrContactError) {
+      return { status: "error", message: err.message, fieldErrors: { hrContactId: [err.message] }, values: formValues(formData) };
+    }
     throw err;
   }
   redirect(`/hr/employees/${employeeId}?created=1`);
@@ -72,6 +75,9 @@ export async function updateEmployeeAction(id: string, _prev: EmployeeFormState,
   } catch (err) {
     if (err instanceof DuplicateEmailError) {
       return { status: "error", message: err.message, fieldErrors: { email: [err.message] }, values: formValues(formData) };
+    }
+    if (err instanceof UnknownHrContactError) {
+      return { status: "error", message: err.message, fieldErrors: { hrContactId: [err.message] }, values: formValues(formData) };
     }
     throw err;
   }

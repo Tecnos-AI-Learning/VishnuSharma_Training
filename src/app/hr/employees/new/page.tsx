@@ -1,5 +1,11 @@
 import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { requireHr } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import { listHrPeople } from "@/lib/hr-team";
 import { EmployeeForm } from "@/components/employee-form";
+import { TableSkeleton } from "@/components/ui";
 import { createEmployeeAction } from "../actions";
 
 export default function NewEmployeePage() {
@@ -15,8 +21,25 @@ export default function NewEmployeePage() {
         </p>
       </div>
       <div className="rounded-lg border border-zinc-200 bg-white p-6">
-        <EmployeeForm action={createEmployeeAction} submitLabel="Add hire and create checklist" />
+        <Suspense fallback={<TableSkeleton rows={6} />}>
+          <NewEmployeeForm />
+        </Suspense>
       </div>
     </div>
+  );
+}
+
+async function NewEmployeeForm() {
+  await connection();
+  const me = await requireHr();
+  const hrPeople = await listHrPeople(getDb());
+  // The HR user adding the hire is the usual contact, so they start selected.
+  return (
+    <EmployeeForm
+      action={createEmployeeAction}
+      submitLabel="Add hire and create checklist"
+      hrPeople={hrPeople}
+      defaults={{ hrContactId: me.id }}
+    />
   );
 }

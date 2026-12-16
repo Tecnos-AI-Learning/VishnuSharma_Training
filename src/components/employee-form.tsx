@@ -18,6 +18,7 @@ export interface EmployeeFormDefaults {
   municipality?: string;
   hasDependents?: boolean;
   preferredLanguage?: "en" | "ja";
+  hrContactId?: string;
 }
 type FieldName = keyof EmployeeFormDefaults;
 
@@ -68,10 +69,13 @@ export function EmployeeForm({
   action,
   defaults = {},
   submitLabel,
+  hrPeople,
 }: {
   action: Action;
   defaults?: EmployeeFormDefaults;
   submitLabel: string;
+  /** HR team members to choose the hire's HR contact from. */
+  hrPeople: { id: string; name: string }[];
 }) {
   const [state, formAction, pending] = useActionState(action, initialEmployeeFormState);
   const value = (name: FieldName) => state.values?.[name] ?? String(defaults[name] ?? "");
@@ -118,6 +122,37 @@ export function EmployeeForm({
           {field("visaType", "Visa / residence status", { hint: "e.g. Engineer/Specialist in Humanities/International Services" })}
           {field("prefecture", "Prefecture")}
           {field("municipality", "City / ward", { hint: "e.g. Shinjuku-ku" })}
+        </fieldset>
+
+        <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-2 text-sm font-semibold text-zinc-900">HR contact</legend>
+          <label className="block text-sm font-medium text-zinc-800">
+            HR contact
+            <select
+              name="hrContactId"
+              required
+              defaultValue={value("hrContactId")}
+              aria-invalid={Boolean(error("hrContactId"))}
+              className={inputClass}
+            >
+              <option value="" disabled>
+                Choose…
+              </option>
+              {hrPeople.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            {error("hrContactId") ? (
+              <span className="mt-1 block text-xs text-red-600">{error("hrContactId")}</span>
+            ) : (
+              <span className="mt-1 block text-xs font-normal text-zinc-500">
+                Looks after this hire from their first day. Their questions for HR go to this person unless they choose
+                someone else.
+              </span>
+            )}
+          </label>
         </fieldset>
 
         <fieldset className="grid gap-4 sm:grid-cols-2">

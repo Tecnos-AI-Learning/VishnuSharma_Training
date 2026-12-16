@@ -44,9 +44,10 @@ function questionBefore(messages: { role: string; content: string; createdAt: Da
   return messages.filter((m) => m.role === "USER" && m.createdAt <= at).at(-1)?.content ?? null;
 }
 
-export async function listInbox(db: PrismaClient, filter: InboxFilter = "OPEN") {
+/** Questions sent to one HR person (`hrUserId`). There is no shared list: each HR user sees only theirs. */
+export async function listInbox(db: PrismaClient, hrUserId: string, filter: InboxFilter = "OPEN") {
   const rows = await db.escalation.findMany({
-    where: filter === "ALL" ? {} : { status: filter },
+    where: { assigneeId: hrUserId, ...(filter === "ALL" ? {} : { status: filter }) },
     // Open questions oldest first (who has waited longest); closed ones newest first.
     orderBy: { createdAt: filter === "OPEN" ? "asc" : "desc" },
     include: {
@@ -79,14 +80,17 @@ export async function listInbox(db: PrismaClient, filter: InboxFilter = "OPEN") 
   });
 }
 
-export async function countOpenEscalations(db: PrismaClient): Promise<number> {
-  return db.escalation.count({ where: { status: "OPEN" } });
+export async function countOpenEscalations(db: PrismaClient, hrUserId: string): Promise<number> {
+  return db.escalation.count({ where: { status: "OPEN", assigneeId: hrUserId } });
 }
 
-/** One escalation with its hire and the whole conversation, for the HR detail page. */
-export async function getInboxItem(db: PrismaClient, id: string) {
-  const e = await db.escalation.findUnique({
-    where: { id },
+/**
+ * One question with its hire and the whole conversation, for the HR detail page. Null unless it was
+ * sent to `hrUserId`: someone else's question looks exactly like a missing one.
+ */
+export async function getInboxItem(db: PrismaClient, id: string, hrUserId: string) {
+  const e = await db.escalation.findFirst({
+    where: { id, assigneeId: hrUserId },
     include: {
       employee: { select: { id: true, fullName: true, email: true, status: true, preferredLanguage: true } },
       conversation: {
@@ -107,13 +111,14 @@ export async function getInboxItem(db: PrismaClient, id: string) {
 
 /**
  * Posts HR's reply into the hire's conversation (so it shows in their chat) and records it on the
- * escalation. With `close`, also closes it. Replies need a conversation to go into.
+ * question. With `close`, also closes it. Only the HR person the question was sent to can reply
+ * (`authorId`). Replies need a conversation to go into.
  */
 export async function replyToEscalation(db: PrismaClient, id: string, input: { text: string; authorId: string; close?: boolean }) {
   const text = input.text.trim();
   if (!text) throw new InvalidReplyError("Write a reply first.");
   if (text.length > MAX_REPLY_CHARS) throw new InvalidReplyError(`Replies can be at most ${MAX_REPLY_CHARS} characters.`);
-  const e = await db.escalation.findUnique({ where: { id }, select: { conversationId: true } });
+  const e = await db.escalation.findFirst({ where: { id, assigneeId: input.authorId }, select: { conversationId: true } });
   if (!e) throw new NotFoundError("Question");
   const conversationId = e.conversationId;
   if (!conversationId) throw new InvalidReplyError("This conversation no longer exists, so the reply can't be shown to the hire. Contact them directly.");
@@ -128,10 +133,28 @@ export async function replyToEscalation(db: PrismaClient, id: string, input: { t
   ]);
 }
 
-export async function setEscalationStatus(db: PrismaClient, id: string, status: "OPEN" | "CLOSED") {
+/** Closes or reopens one of `hrUserId`'s own questions. */
+export async function setEscalationStatus(db: PrismaClient, id: string, hrUserId: string, status: "OPEN" | "CLOSED") {
   const found = await db.escalation.updateMany({
-    where: { id },
+    where: { id, assigneeId: hrUserId },
     data: { status, closedAt: status === "CLOSED" ? new Date() : null },
+  });
+  if (found.count === 0) throw new NotFoundError("Question");
+}
+
+/**
+ * Hands one of `hrUserId`'s questions to a colleague (e.g. before a holiday). It leaves the sender's
+ * list and appears, open, in the colleague's. The hire's later messages in that conversation go to the
+ * colleague too.
+ */
+export async function forwardEscalation(db: PrismaClient, id: string, hrUserId: string, toUserId: string) {
+  if (toUserId === hrUserId) throw new InvalidReplyError("Choose a colleague to forward it to.");
+  if ((await db.user.findUnique({ where: { id: toUserId }, select: { role: true } }))?.role !== "HR") {
+    throw new InvalidReplyError("Choose a colleague to forward it to.");
+  }
+  const found = await db.escalation.updateMany({
+    where: { id, assigneeId: hrUserId },
+    data: { assigneeId: toUserId, status: "OPEN", closedAt: null },
   });
   if (found.count === 0) throw new NotFoundError("Question");
 }

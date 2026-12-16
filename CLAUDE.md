@@ -27,15 +27,22 @@ The **assistant chat** (`/me/chat`, `src/lib/chat.ts`) works like this:
 - Search is per language: a document only matches questions in its own language. Cross-language search is a todo in the feature spec.
 - `next.config.ts` raises the server-action body limit and the proxy's `proxyClientMaxBodySize` to 11 MB, and keeps pdf-parse and mammoth out of the bundle (`serverExternalPackages`).
 
-**HR inbox** (`/hr/inbox`, `src/lib/inbox.ts`):
-- Lists escalations from all hires: Open (oldest first), Closed or All. The HR nav shows the open count.
+**HR team and per-person questions** (`/hr/team`, `src/lib/hr-team.ts`). There is no shared HR list:
+- Every hire has a required HR contact (`Employee.hrContactId`, chosen on the hire form; `createEmployee`/`updateEmployee` throw `UnknownHrContactError` unless it's an HR user). The demo hires' contact is hr@example.com.
+- Every question has one assignee (`Escalation.assigneeId`). The assistant's hand-overs and "Send this answer to HR" go to the hire's contact (`hrForHire`, which falls back to the longest-standing HR user if the contact is missing). A message the hire writes to HR goes to the person they pick in the composer (form field `hrId`, validated as an HR user, else their contact). The picker starts on whoever the conversation was last sent to (`getConversation().hrId`).
+- An open question is per person: writing again to the same person joins it, writing to someone else opens one for them.
+- Every inbox function takes the signed-in HR user's id; someone else's question looks like a missing one (list, count, detail, reply, close/reopen). The hire's page in the tracker shows only your own questions. `forwardEscalation` hands a question to a colleague and reopens it.
+- `/hr/team` lists HR users (active hires, open questions), adds colleagues (email unique across all users), and makes one-time sign-in links only for colleagues without a password (a link resets the password, so it can't be used to take over a colleague's account).
+- The migration `hr_assignment` backfilled existing hires with the first HR user and existing questions with their hire's contact.
+
+**HR inbox** (`/hr/inbox`, "Questions for you", `src/lib/inbox.ts`):
+- Lists the signed-in HR user's own questions: Open (oldest first), Closed or All. The HR nav shows their open count.
 - The detail page shows Claude's summary and the whole conversation. HR replies with "Send and close" or "Send and keep open", or closes and reopens without replying.
 - A reply is a `Message` with role `HR` and `authorId` (the HR user), added to the hire's conversation; the escalation's `hrReply` holds the latest one.
 - The hire sees replies in the chat with the HR person's name. The chat sidebar and `/me` flag conversations whose latest message is from HR (no read tracking).
 - HR replies go into the conversation history sent to Claude, labelled "HR (a person)", and the system prompt tells Claude not to contradict them.
-- The hire's page in the HR tracker links each of their questions to the inbox.
 - Hires can also write to HR themselves (`sendToHr`, `sendAnswerToHr` in `src/lib/chat.ts`):
-  - The composer has a "Send to: Assistant / HR" switch (form field `to`). A message to HR is stored with `Message.sentToHr` and never sent to Claude. It opens an escalation with reason `requested`, or `follow_up` if HR has replied in that conversation before, unless one is already open there. In that case HR sees "New message" in the inbox instead.
+  - The composer has a "Send to: Assistant / HR" switch (form field `to`) and, for HR, a picker of HR people (`hrId`). A message to HR is stored with `Message.sentToHr` and never sent to Claude. It opens an escalation with reason `requested`, or `follow_up` if HR has replied in that conversation before, unless one is already open there. In that case HR sees "New message" in the inbox instead.
   - "Not enough? Send this to HR" under an assistant answer creates a `requested` escalation with the answer's timestamp, so the "passed to HR" note appears under it. Repeat clicks do nothing.
   - `defaultRecipient`: the switch starts on HR when the conversation's latest message is from HR or is the hire's own message to HR.
 

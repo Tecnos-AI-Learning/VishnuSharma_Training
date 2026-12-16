@@ -21,6 +21,15 @@ export interface ComposerText {
   hrNote: string;
   sending: string;
   toHrTag: string;
+  /** Label of the HR person picker. */
+  hrPerson: string;
+  /** Added after the hire's own HR contact in the picker. */
+  yourContact: string;
+}
+
+export interface HrOption {
+  id: string;
+  name: string;
 }
 
 export function ChatComposer({
@@ -30,6 +39,9 @@ export function ChatComposer({
   showSuggestions,
   lang,
   defaultTo = "assistant",
+  hrPeople,
+  hrContactId,
+  defaultHrId,
 }: {
   action: Action;
   text: ComposerText;
@@ -38,10 +50,17 @@ export function ChatComposer({
   lang: string;
   /** Who the message goes to unless the hire switches: HR during a back-and-forth with HR. */
   defaultTo?: "assistant" | "hr";
+  /** The HR team, to choose who a message to HR goes to. */
+  hrPeople: HrOption[];
+  /** The hire's own HR contact (marked in the list). */
+  hrContactId: string | null;
+  /** Who the picker starts on: whoever this conversation was last sent to, else the HR contact. */
+  defaultHrId: string | null;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const [asked, setAsked] = useState("");
   const [to, setTo] = useState<"assistant" | "hr">(defaultTo);
+  const [hrId, setHrId] = useState(defaultHrId ?? hrContactId ?? hrPeople[0]?.id ?? "");
   const toHr = to === "hr";
   const formRef = useRef<HTMLFormElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -109,6 +128,25 @@ export function ChatComposer({
             {r === "hr" ? text.toHr : text.toAssistant}
           </button>
         ))}
+        {toHr && (
+          <label className="flex items-center gap-2 text-zinc-700">
+            {text.hrPerson}
+            <select
+              value={hrId}
+              onChange={(e) => setHrId(e.target.value)}
+              disabled={pending}
+              data-testid="hr-person"
+              className="rounded-md border border-emerald-400 bg-white px-2 py-1 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+            >
+              {hrPeople.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.id === hrContactId ? ` (${text.yourContact})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {toHr && <span className="basis-full text-xs text-emerald-800">{text.hrNote}</span>}
       </div>
 
@@ -122,6 +160,7 @@ export function ChatComposer({
         }`}
       >
         <input type="hidden" name="to" value={to} />
+        {toHr && <input type="hidden" name="hrId" value={hrId} />}
         <textarea
           ref={boxRef}
           name="question"

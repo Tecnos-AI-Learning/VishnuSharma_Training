@@ -8,6 +8,7 @@ import { ASSISTANT_SYSTEM_PROMPT, buildUserPrompt, type HistoryMessage } from "@
 import type { ClaudeRunner } from "@/lib/ai/claude-cli";
 import { formatDateOnly } from "@/lib/dates";
 import { NotFoundError } from "@/lib/employees";
+import { hrForHire, isHrUser } from "@/lib/hr-team";
 import { detectLang, getKnowledgeIndex } from "@/lib/knowledge/search";
 
 export const MAX_QUESTION_CHARS = 2000;
@@ -124,6 +125,9 @@ export async function askAssistant(
   });
   const escalate = answer.escalate.needed && answer.escalate.reason !== "none" ? answer.escalate : null;
 
+  // Questions passed to HR go to the hire's HR contact.
+  const assigneeId = escalate ? await hrForHire(db, input.employeeId) : null;
+
   // Store everything only once Claude has answered, so a failed call leaves no half-finished exchange.
   const conversationId = await db.$transaction(async (tx) => {
     const id =
@@ -150,6 +154,7 @@ export async function askAssistant(
         data: {
           employeeId: input.employeeId,
           conversationId: id,
+          assigneeId,
           reason: escalate.reason,
           summary: escalate.summary || question,
           // Same time as the answer, so the chat can show the "passed to HR" note under it.
@@ -179,20 +184,28 @@ export function defaultRecipient(messages: { role: string; sentToHr: boolean }[]
 }
 
 /**
- * Sends the hire's message straight to HR (the assistant doesn't answer it). Starts a conversation
- * if there's none. Opens a question in the HR inbox unless one is already open for this conversation;
- * HR then sees the new message there.
+ * Sends the hire's message straight to the HR person they chose (the assistant doesn't answer it);
+ * without a valid choice, to their HR contact. Starts a conversation if there's none. Opens a question
+ * for that person unless one is already open with them in this conversation; then it joins that one.
  */
-export async function sendToHr(db: PrismaClient, input: { employeeId: string; conversationId?: string | null; text: string }) {
+export async function sendToHr(
+  db: PrismaClient,
+  input: { employeeId: string; conversationId?: string | null; text: string; hrId?: string | null },
+) {
   const text = checkQuestion(input.text);
   const conversation = input.conversationId
     ? await db.conversation.findUnique({
         where: { id: input.conversationId },
-        select: { employeeId: true, escalations: { select: { status: true } }, messages: { where: { role: "HR" }, take: 1, select: { id: true } } },
+        select: {
+          employeeId: true,
+          escalations: { select: { status: true, assigneeId: true } },
+          messages: { where: { role: "HR" }, take: 1, select: { id: true } },
+        },
       })
     : null;
   if (input.conversationId && (!conversation || conversation.employeeId !== input.employeeId)) throw new NotFoundError("Conversation");
-  const alreadyOpen = conversation?.escalations.some((e) => e.status === "OPEN") ?? false;
+  const assigneeId = input.hrId && (await isHrUser(db, input.hrId)) ? input.hrId : await hrForHire(db, input.employeeId);
+  const alreadyOpen = conversation?.escalations.some((e) => e.status === "OPEN" && e.assigneeId === assigneeId) ?? false;
   const hadHrReply = (conversation?.messages.length ?? 0) > 0;
 
   return db.$transaction(async (tx) => {
@@ -206,6 +219,7 @@ export async function sendToHr(db: PrismaClient, input: { employeeId: string; co
         data: {
           employeeId: input.employeeId,
           conversationId: id,
+          assigneeId,
           reason: hadHrReply ? "follow_up" : "requested",
           summary: text.length > 300 ? `${text.slice(0, 297)}…` : text,
           createdAt: now,
@@ -235,12 +249,14 @@ export async function sendAnswerToHr(db: PrismaClient, input: { employeeId: stri
     orderBy: { createdAt: "desc" },
     select: { content: true },
   });
+  const assigneeId = await hrForHire(db, input.employeeId);
   const summary = `The hire says the assistant's answer wasn't enough and asks HR to help with: ${question?.content ?? "(question not found)"}`;
   await db.$transaction([
     db.escalation.create({
       data: {
         employeeId: input.employeeId,
         conversationId: msg.conversationId,
+        assigneeId,
         reason: "requested",
         summary: summary.length > 500 ? `${summary.slice(0, 497)}…` : summary,
         createdAt: msg.createdAt,
@@ -282,7 +298,7 @@ export async function getConversation(db: PrismaClient, employeeId: string, conv
     where: { id: conversationId },
     include: {
       messages: { orderBy: { createdAt: "asc" }, include: { author: { select: { name: true } } } },
-      escalations: { select: { id: true, reason: true, status: true, createdAt: true } },
+      escalations: { select: { id: true, reason: true, status: true, createdAt: true, assigneeId: true }, orderBy: { createdAt: "asc" } },
     },
   });
   if (!c || c.employeeId !== employeeId) return null;
@@ -297,7 +313,15 @@ export async function getConversation(db: PrismaClient, employeeId: string, conv
     authorName: m.role === "HR" ? (m.author?.name ?? null) : null,
     sentToHr: m.sentToHr,
   }));
-  return { id: c.id, title: c.title, messages, escalations: c.escalations, defaultTo: defaultRecipient(messages) };
+  return {
+    id: c.id,
+    title: c.title,
+    messages,
+    escalations: c.escalations,
+    defaultTo: defaultRecipient(messages),
+    /** The HR person this conversation was last sent to; the HR picker starts on them. */
+    hrId: c.escalations.at(-1)?.assigneeId ?? null,
+  };
 }
 
 export function parseCitations(json: string | null): Citation[] {
@@ -316,10 +340,13 @@ export function parseCitations(json: string | null): Citation[] {
   }
 }
 
-/** Questions the assistant handed to HR for one hire, newest first (shown on the HR hire page). */
-export async function listEscalations(db: PrismaClient, employeeId: string) {
+/**
+ * One hire's questions for HR, newest first. With `assigneeId`, only those sent to that HR person
+ * (the HR hire page shows each HR user only their own).
+ */
+export async function listEscalations(db: PrismaClient, employeeId: string, assigneeId?: string) {
   return db.escalation.findMany({
-    where: { employeeId },
+    where: { employeeId, ...(assigneeId ? { assigneeId } : {}) },
     orderBy: { createdAt: "desc" },
     include: { conversation: { select: { messages: { where: { role: "USER" }, orderBy: { createdAt: "asc" }, select: { content: true, createdAt: true } } } } },
   });

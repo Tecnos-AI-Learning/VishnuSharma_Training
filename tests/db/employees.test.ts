@@ -20,6 +20,8 @@ import { createTestDb, type TestDb } from "../helpers/test-db";
 
 let testDb: TestDb;
 let db: PrismaClient;
+/** The seeded demo HR user, every test hire's HR contact. */
+let hrContactId: string;
 const generalCount = templates.filter((t) => !t.requiresDependents).length;
 const familyCount = templates.length;
 
@@ -36,6 +38,7 @@ function hire(overrides: Partial<EmployeeInput> = {}): EmployeeInput {
     municipality: "Yokohama-shi",
     hasDependents: false,
     preferredLanguage: "en",
+    hrContactId,
     ...overrides,
   };
 }
@@ -47,6 +50,7 @@ async function taskByKey(employeeId: string, key: string) {
 beforeAll(async () => {
   testDb = await createTestDb();
   db = testDb.db;
+  hrContactId = (await db.user.findUniqueOrThrow({ where: { email: "hr@example.com" } })).id;
 }, 120_000);
 afterAll(async () => testDb?.cleanup());
 

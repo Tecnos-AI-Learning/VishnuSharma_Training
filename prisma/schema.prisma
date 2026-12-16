@@ -69,7 +69,11 @@ model User {
   role         Role
   passwordHash String?
   locale       Language  @default(en)
-  employee     Employee?
+  employee     Employee? @relation("EmployeeLogin")
+  /// For HR users: the hires they look after (their HR contact).
+  hires        Employee[] @relation("HrContact")
+  /// For HR users: questions sent to them.
+  assignedEscalations Escalation[] @relation("EscalationAssignee")
   documents    Document[]
   /// HR replies this user wrote in hires' conversations.
   messages     Message[]
@@ -108,7 +112,10 @@ model SetupToken {
 model Employee {
   id                String         @id @default(cuid())
   userId            String?        @unique
-  user              User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user              User?          @relation("EmployeeLogin", fields: [userId], references: [id], onDelete: SetNull)
+  /// The HR user who looks after this hire. Their questions for HR go to this person by default.
+  hrContactId       String?
+  hrContact         User?          @relation("HrContact", fields: [hrContactId], references: [id], onDelete: SetNull)
   fullName          String
   email             String         @unique
   nationality       String
@@ -130,6 +137,7 @@ model Employee {
   updatedAt         DateTime       @updatedAt
 
   @@index([status])
+  @@index([hrContactId])
 }
 
 /// HR-editable blueprint for a checklist task. Copied into Task rows when a hire is created,
@@ -276,6 +284,9 @@ model Escalation {
   employee       Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   conversationId String?
   conversation   Conversation?    @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  /// The HR user the question is for. Only they see it (they can forward it to a colleague).
+  assigneeId     String?
+  assignee       User?            @relation("EscalationAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   reason         String
   summary        String
   status         EscalationStatus @default(OPEN)
@@ -284,4 +295,5 @@ model Escalation {
   closedAt       DateTime?
 
   @@index([status])
+  @@index([assigneeId, status])
 }

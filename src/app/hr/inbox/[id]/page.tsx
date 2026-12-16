@@ -5,17 +5,18 @@ import { Suspense } from "react";
 import { requireHr } from "@/lib/auth";
 import { parseCitations } from "@/lib/chat";
 import { getDb } from "@/lib/db";
+import { listHrPeople } from "@/lib/hr-team";
 import { ESCALATION_LABEL, formatJst, getInboxItem, MAX_REPLY_CHARS, sentByHire } from "@/lib/inbox";
 import { Markdown } from "@/components/markdown";
-import { ReplyForm } from "@/components/reply-form";
+import { ForwardForm, ReplyForm } from "@/components/reply-form";
 import { LANGUAGE_LABEL, TableSkeleton } from "@/components/ui";
-import { replyAction, setEscalationStatusAction } from "../actions";
+import { forwardAction, replyAction, setEscalationStatusAction } from "../actions";
 
 export default function InboxItemPage({ params, searchParams }: PageProps<"/hr/inbox/[id]">) {
   return (
     <div className="max-w-4xl space-y-6">
       <Link href="/hr/inbox" className="text-sm text-sky-800 hover:underline">
-        ← Questions for HR
+        ← Questions for you
       </Link>
       <Suspense fallback={<TableSkeleton rows={6} />}>
         <InboxItem params={params} searchParams={searchParams} />
@@ -37,9 +38,10 @@ async function InboxItem({
   searchParams: PageProps<"/hr/inbox/[id]">["searchParams"];
 }) {
   await connection();
-  await requireHr();
+  const me = await requireHr();
   const [{ id }, { saved }] = await Promise.all([params, searchParams]);
-  const item = await getInboxItem(getDb(), id);
+  const [item, people] = await Promise.all([getInboxItem(getDb(), id, me.id), listHrPeople(getDb())]);
+  const colleagues = people.filter((p) => p.id !== me.id);
   if (!item) notFound();
   const open = item.status === "OPEN";
   const notice = typeof saved === "string" ? SAVED_MESSAGE[saved] : undefined;
@@ -132,6 +134,17 @@ async function InboxItem({
         <section className="rounded-lg border border-zinc-200 bg-white p-6">
           <h2 className="mb-3 text-lg font-semibold">Reply</h2>
           <ReplyForm action={replyAction.bind(null, item.id)} maxLength={MAX_REPLY_CHARS} hireName={item.employee.fullName} open={open} />
+        </section>
+      )}
+
+      {colleagues.length > 0 && (
+        <section className="rounded-lg border border-zinc-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">Forward to a colleague</h2>
+          <p className="mb-3 mt-1 text-sm text-zinc-600">
+            For example before a holiday. It leaves your list and opens in theirs; {item.employee.fullName}&apos;s later
+            messages in this conversation go to them too.
+          </p>
+          <ForwardForm action={forwardAction.bind(null, item.id)} colleagues={colleagues} />
         </section>
       )}
     </div>

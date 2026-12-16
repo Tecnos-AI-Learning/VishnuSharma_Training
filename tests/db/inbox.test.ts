@@ -51,10 +51,10 @@ beforeAll(async () => {
 afterAll(async () => testDb?.cleanup());
 
 describe("the inbox list", () => {
-  it("lists open questions from all hires, oldest first, with the hire's actual question", async () => {
+  it("lists open questions sent to this HR user, oldest first, with the hire's actual question", async () => {
     const a = await escalate(ana, "Can I change my visa to a different type?");
     const m = await escalate(minh, "My residence card expires soon, what do I do?");
-    const open = await listInbox(db, "OPEN");
+    const open = await listInbox(db, hr.id, "OPEN");
     const ids = open.map((e) => e.id);
     expect(ids.indexOf(a.escalationId)).toBeLessThan(ids.indexOf(m.escalationId));
     expect(open.find((e) => e.id === a.escalationId)).toMatchObject({
@@ -64,15 +64,15 @@ describe("the inbox list", () => {
       summary: "Hire asks about their visa.",
       replied: false,
     });
-    expect(await countOpenEscalations(db)).toBe(open.length);
+    expect(await countOpenEscalations(db, hr.id)).toBe(open.length);
   });
 
   it("filters by Open / Closed / All", async () => {
     const { escalationId } = await escalate(ana, "Question that will be closed about my visa");
-    await setEscalationStatus(db, escalationId, "CLOSED");
-    expect((await listInbox(db, "OPEN")).some((e) => e.id === escalationId)).toBe(false);
-    expect((await listInbox(db, "CLOSED")).some((e) => e.id === escalationId)).toBe(true);
-    expect((await listInbox(db, "ALL")).some((e) => e.id === escalationId)).toBe(true);
+    await setEscalationStatus(db, escalationId, hr.id, "CLOSED");
+    expect((await listInbox(db, hr.id, "OPEN")).some((e) => e.id === escalationId)).toBe(false);
+    expect((await listInbox(db, hr.id, "CLOSED")).some((e) => e.id === escalationId)).toBe(true);
+    expect((await listInbox(db, hr.id, "ALL")).some((e) => e.id === escalationId)).toBe(true);
     expect(parseInboxFilter("CLOSED")).toBe("CLOSED");
     expect(parseInboxFilter("nonsense")).toBe("OPEN");
     expect(parseInboxFilter(undefined)).toBe("OPEN");
@@ -81,8 +81,8 @@ describe("the inbox list", () => {
   it("shows which question in a longer conversation was passed on", async () => {
     const first = await escalate(ana, "First visa question in this chat");
     const second = await escalate(ana, "Second visa question in the same chat", first.conversationId);
-    expect((await getInboxItem(db, first.escalationId))?.question).toBe("First visa question in this chat");
-    expect((await getInboxItem(db, second.escalationId))?.question).toBe("Second visa question in the same chat");
+    expect((await getInboxItem(db, first.escalationId, hr.id))?.question).toBe("First visa question in this chat");
+    expect((await getInboxItem(db, second.escalationId, hr.id))?.question).toBe("Second visa question in the same chat");
   });
 });
 
@@ -95,16 +95,16 @@ describe("replying", () => {
     const last = convo?.messages.at(-1);
     expect(last).toMatchObject({ role: "HR", content: "Yes, with permission. I'll send you the form.", authorName: hr.name });
 
-    const item = await getInboxItem(db, escalationId);
+    const item = await getInboxItem(db, escalationId, hr.id);
     expect(item).toMatchObject({ status: "OPEN", hrReply: "Yes, with permission. I'll send you the form." });
-    expect((await listInbox(db, "OPEN")).find((e) => e.id === escalationId)?.replied).toBe(true);
+    expect((await listInbox(db, hr.id, "OPEN")).find((e) => e.id === escalationId)?.replied).toBe(true);
     expect((await listConversations(db, ana)).find((c) => c.id === conversationId)?.hrReplied).toBe(true);
   });
 
   it("'send and close' closes it; a second reply is still allowed", async () => {
     const { conversationId, escalationId } = await escalate(ana, "Is my visa renewal handled by the company?");
     await replyToEscalation(db, escalationId, { text: "Yes, we handle it. Bring your passport on Monday.", authorId: hr.id, close: true });
-    const item = await getInboxItem(db, escalationId);
+    const item = await getInboxItem(db, escalationId, hr.id);
     expect(item?.status).toBe("CLOSED");
     expect(item?.closedAt).toBeInstanceOf(Date);
     await replyToEscalation(db, escalationId, { text: "Correction: Tuesday.", authorId: hr.id });
@@ -117,8 +117,8 @@ describe("replying", () => {
     await expect(replyToEscalation(db, escalationId, { text: "   ", authorId: hr.id })).rejects.toBeInstanceOf(InvalidReplyError);
     await expect(replyToEscalation(db, escalationId, { text: "x".repeat(MAX_REPLY_CHARS + 1), authorId: hr.id })).rejects.toBeInstanceOf(InvalidReplyError);
     await expect(replyToEscalation(db, "nope", { text: "hi", authorId: hr.id })).rejects.toBeInstanceOf(NotFoundError);
-    await expect(setEscalationStatus(db, "nope", "CLOSED")).rejects.toBeInstanceOf(NotFoundError);
-    expect((await getInboxItem(db, escalationId))?.hrReply).toBeNull();
+    await expect(setEscalationStatus(db, "nope", hr.id, "CLOSED")).rejects.toBeInstanceOf(NotFoundError);
+    expect((await getInboxItem(db, escalationId, hr.id))?.hrReply).toBeNull();
   });
 
   it("only the hire who asked sees the reply", async () => {
@@ -141,9 +141,9 @@ describe("replying", () => {
 
   it("reopening clears the closed time", async () => {
     const { escalationId } = await escalate(ana, "Reopen me, visa question");
-    await setEscalationStatus(db, escalationId, "CLOSED");
-    await setEscalationStatus(db, escalationId, "OPEN");
-    expect(await getInboxItem(db, escalationId)).toMatchObject({ status: "OPEN", closedAt: null });
+    await setEscalationStatus(db, escalationId, hr.id, "CLOSED");
+    await setEscalationStatus(db, escalationId, hr.id, "OPEN");
+    expect(await getInboxItem(db, escalationId, hr.id)).toMatchObject({ status: "OPEN", closedAt: null });
   });
 });
 

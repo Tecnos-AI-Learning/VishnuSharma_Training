@@ -5,17 +5,20 @@ import { MAX_QUESTION_CHARS } from "@/lib/chat";
 import type { Locale } from "@/lib/portal";
 import { portalText } from "@/lib/portal-text";
 import { Markdown } from "@/components/markdown";
-import { ChatComposer } from "@/components/chat-composer";
+import { ChatComposer, type HrOption } from "@/components/chat-composer";
 import { askAction, sendAnswerToHrAction } from "@/app/me/actions";
 
 export function ChatView({
   locale,
   conversations,
   current,
+  hr,
 }: {
   locale: Locale;
+  /** The HR team and the hire's HR contact, for the "send to HR" picker. */
+  hr: { hrPeople: HrOption[]; hrContactId: string | null };
   conversations: { id: string; title: string | null; hrReplied?: boolean }[];
-  current: { id: string; messages: ChatMessage[]; defaultTo?: "assistant" | "hr" } | null;
+  current: { id: string; messages: ChatMessage[]; defaultTo?: "assistant" | "hr"; hrId?: string | null } | null;
 }) {
   const t = portalText(locale);
   const messages = current?.messages ?? [];
@@ -127,8 +130,11 @@ export function ChatView({
         </ol>
 
         <ChatComposer
-          key={`${current?.id ?? "new"}:${current?.defaultTo ?? "assistant"}`}
+          key={`${current?.id ?? "new"}:${current?.defaultTo ?? "assistant"}:${current?.hrId ?? ""}`}
           defaultTo={current?.defaultTo ?? "assistant"}
+          hrPeople={hr.hrPeople}
+          hrContactId={hr.hrContactId}
+          defaultHrId={current?.hrId ?? hr.hrContactId}
           action={askAction.bind(null, current?.id ?? null)}
           maxLength={MAX_QUESTION_CHARS}
           showSuggestions={messages.length === 0}
@@ -148,6 +154,8 @@ export function ChatView({
             hrNote: t.hrNote,
             sending: t.sending,
             toHrTag: t.toHrTag,
+            hrPerson: t.hrPerson,
+            yourContact: t.yourContact,
           }}
         />
       </section>

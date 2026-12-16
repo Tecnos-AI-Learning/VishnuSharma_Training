@@ -19,6 +19,17 @@ export class NotFoundError extends Error {
     this.name = "NotFoundError";
   }
 }
+export class UnknownHrContactError extends Error {
+  constructor() {
+    super("Choose an HR team member as the hire's HR contact.");
+    this.name = "UnknownHrContactError";
+  }
+}
+
+async function assertHrContact(tx: Prisma.TransactionClient, hrContactId: string) {
+  const user = await tx.user.findUnique({ where: { id: hrContactId }, select: { role: true } });
+  if (user?.role !== "HR") throw new UnknownHrContactError();
+}
 
 // ───────────────────────────── Listing ─────────────────────────────
 
@@ -124,6 +135,7 @@ export async function getEmployeeDetail(db: PrismaClient, id: string) {
         orderBy: [{ dueDate: "asc" }, { sortOrder: "asc" }],
         include: { article: { select: { slug: true, titleEn: true } } },
       },
+      hrContact: { select: { id: true, name: true } },
     },
   });
 }
@@ -143,6 +155,7 @@ async function assertEmailFree(tx: Prisma.TransactionClient, email: string, exce
 export async function createEmployee(db: PrismaClient, input: EmployeeInput) {
   return db.$transaction(async (tx) => {
     await assertEmailFree(tx, input.email);
+    await assertHrContact(tx, input.hrContactId);
     const user = await tx.user.create({
       data: { email: input.email, name: input.fullName, role: "EMPLOYEE", locale: input.preferredLanguage },
     });
@@ -171,6 +184,7 @@ export async function updateEmployee(db: PrismaClient, id: string, input: Employ
     const existing = await tx.employee.findUnique({ where: { id }, include: { tasks: true } });
     if (!existing) throw new NotFoundError("Employee");
     if (input.email !== existing.email) await assertEmailFree(tx, input.email, id);
+    await assertHrContact(tx, input.hrContactId);
 
     const employee = await tx.employee.update({ where: { id }, data: input });
     if (existing.userId) {

@@ -32,8 +32,8 @@ export async function seed(db: PrismaClient): Promise<void> {
     await db.checklistTemplate.upsert({ where: { key: t.key }, create: data, update: {} });
   }
 
-  // Demo HR user.
-  await db.user.upsert({
+  // Demo HR user (every demo hire's HR contact).
+  const hrUser = await db.user.upsert({
     where: { email: demoHrUser.email },
     create: { ...demoHrUser, role: "HR" },
     update: {},
@@ -54,7 +54,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     };
     const employee = await db.employee.upsert({
       where: { email: h.email },
-      create: { ...hire, userId: user.id },
+      create: { ...hire, userId: user.id, hrContactId: hrUser.id },
       update: {},
     });
     for (const task of buildTasks(employee, activeTemplates)) {

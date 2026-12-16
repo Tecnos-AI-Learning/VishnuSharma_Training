@@ -10,10 +10,11 @@ export default function InboxPage({ searchParams }: PageProps<"/hr/inbox">) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Questions for HR</h1>
+        <h1 className="text-2xl font-semibold">Questions for you</h1>
         <p className="mt-1 max-w-3xl text-sm text-zinc-600">
-          Questions the assistant passed to HR: visa, pay, harassment and health questions, and anything the guides and
-          company documents don&apos;t answer. Your reply appears in the hire&apos;s chat.
+          Questions hires sent to you, and questions the assistant passed on from hires you look after (visa, pay,
+          harassment, health, and anything the guides and documents don&apos;t answer). Only you see these. Your reply
+          appears in the hire&apos;s chat.
         </p>
       </div>
       <Suspense fallback={<TableSkeleton rows={5} />}>
@@ -30,19 +31,25 @@ const FILTERS: { value: InboxFilter; label: string }[] = [
 ];
 
 const EMPTY: Record<InboxFilter, string> = {
-  OPEN: "No open questions. Everything the assistant passed to HR has been handled.",
+  OPEN: "No open questions for you.",
   CLOSED: "No closed questions yet.",
-  ALL: "The assistant hasn't passed any questions to HR yet.",
+  ALL: "No questions have been sent to you yet.",
 };
 
 async function InboxList({ searchParams }: { searchParams: PageProps<"/hr/inbox">["searchParams"] }) {
   await connection();
-  await requireHr();
-  const filter = parseInboxFilter((await searchParams).status);
-  const items = await listInbox(getDb(), filter);
+  const me = await requireHr();
+  const { status, saved } = await searchParams;
+  const filter = parseInboxFilter(status);
+  const items = await listInbox(getDb(), me.id, filter);
 
   return (
     <div className="space-y-4">
+      {saved === "forwarded" && (
+        <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          Question forwarded. It&apos;s in your colleague&apos;s list now.
+        </p>
+      )}
       <nav className="flex gap-2 text-sm" aria-label="Filter questions">
         {FILTERS.map((f) => (
           <Link

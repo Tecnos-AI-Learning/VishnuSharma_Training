@@ -12,6 +12,7 @@ import { EmployeeForm } from "@/components/employee-form";
 import { LANGUAGE_LABEL, ProgressBar, TableSkeleton, TaskStatusBadge } from "@/components/ui";
 import { signInStatus } from "@/lib/sessions";
 import { listEscalations } from "@/lib/chat";
+import { listHrPeople } from "@/lib/hr-team";
 import { ESCALATION_LABEL, formatJst } from "@/lib/inbox";
 import { SignInLinkPanel } from "@/components/sign-in-link";
 import { changeTaskStatusAction, createSignInLinkAction, setEmployeeStatusAction, updateEmployeeAction } from "../actions";
@@ -52,7 +53,7 @@ async function EmployeeDetail({
   searchParams: PageProps<"/hr/employees/[id]">["searchParams"];
 }) {
   await connection();
-  await requireHr();
+  const me = await requireHr();
   const { id } = await params;
   const { created } = await searchParams;
   const employee = await getEmployeeDetail(getDb(), id);
@@ -62,7 +63,8 @@ async function EmployeeDetail({
   const archived = employee.status === "ARCHIVED";
   const overdueCount = employee.tasks.filter((t) => isOverdue(t, today)).length;
   const signIn = employee.userId ? await signInStatus(getDb(), employee.userId) : null;
-  const escalations = await listEscalations(getDb(), employee.id);
+  // Only the questions sent to you: others' questions are theirs to see.
+  const [escalations, hrPeople] = await Promise.all([listEscalations(getDb(), employee.id, me.id), listHrPeople(getDb())]);
   const openEscalations = escalations.filter((e) => e.status === "OPEN").length;
 
   return (
@@ -83,6 +85,10 @@ async function EmployeeDetail({
             {employee.email} · {employee.nationality} · {employee.municipality}, {employee.prefecture} · starts{" "}
             {formatDateOnly(employee.startDate)} · {LANGUAGE_LABEL[employee.preferredLanguage]}
           </p>
+          <p className="mt-1 text-sm text-zinc-600" data-testid="hr-contact">
+            HR contact: <span className="font-medium text-zinc-800">{employee.hrContact?.name ?? "none"}</span>
+            {employee.hrContact?.id === me.id && " (you)"}
+          </p>
           <div className="mt-3 flex items-center gap-4">
             <ProgressBar percent={progressPercent(employee.tasks)} />
             {overdueCount > 0 && <span className="text-sm font-medium text-red-700">{overdueCount} overdue</span>}
@@ -97,13 +103,16 @@ async function EmployeeDetail({
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">
-          Questions for HR{" "}
+          Their questions for you{" "}
           {openEscalations > 0 && (
             <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-medium text-amber-800">{openEscalations} open</span>
           )}
         </h2>
         {escalations.length === 0 ? (
-          <p className="text-sm text-zinc-600">The assistant hasn&apos;t passed any of {employee.fullName}&apos;s questions to HR.</p>
+          <p className="text-sm text-zinc-600">
+            {employee.fullName} hasn&apos;t sent you any questions. Questions they sent to colleagues are in those
+            colleagues&apos; lists.
+          </p>
         ) : (
           <ul className="max-w-3xl space-y-2" data-testid="escalations">
             {escalations.map((e) => {
@@ -217,7 +226,9 @@ async function EmployeeDetail({
               municipality: employee.municipality,
               hasDependents: employee.hasDependents,
               preferredLanguage: employee.preferredLanguage,
+              hrContactId: employee.hrContactId ?? "",
             }}
+            hrPeople={hrPeople}
           />
         </div>
       </section>

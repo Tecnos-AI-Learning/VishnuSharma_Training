@@ -1,4 +1,4 @@
-﻿// End-to-end smoke test against a running `next start` on BASE. Submits real forms without JavaScript
+// End-to-end smoke test against a running `next start` on BASE. Submits real forms without JavaScript
 // (progressive enhancement), the way a browser would before hydration.
 import { makeDocx, makePdf } from "../helpers/fixtures.ts";
 const BASE = process.env.BASE ?? "http://127.0.0.1:3100";
@@ -140,8 +140,13 @@ html = await text("/hr/employees/new");
 const { fields: newFields } = formInputs(html, 'name="fullName"');
 const actionKeys = Object.keys(newFields).filter((k) => k.startsWith("$ACTION"));
 check(actionKeys.length > 0, "new-hire form has server action fields", actionKeys.join(","));
+// The HR contact select starts on the HR user adding the hire.
+const hrSelf = /name="hrContactId"[\s\S]*?<option[^>]*selected=""[^>]*value="([^"]+)"|name="hrContactId"[\s\S]*?<option[^>]*value="([^"]+)"[^>]*selected=""/.exec(html);
+const hrSelfId = hrSelf?.[1] ?? hrSelf?.[2];
+check(Boolean(hrSelfId) && html.includes("HR contact"), "new-hire form asks for an HR contact, preselecting you", hrSelfId);
 const hire = {
   ...newFields,
+  hrContactId: hrSelfId,
   fullName: "E2E Test Hire",
   email: "e2e.hire@example.com",
   nationality: "Philippines",
@@ -166,6 +171,12 @@ check(html.includes("2027-04-08"), "resident registration due 14 days after move
 res = await get("/hr/employees/new", { method: "POST", body: multipart({ ...hire, email: "not-an-email", startDate: "2027-02-30" }) });
 html = plain(await res.text());
 check(res.status === 200 && html.includes("Enter a valid email address") && html.includes("valid date"), "invalid form shows field errors", `HTTP ${res.status}`);
+res = await get("/hr/employees/new", { method: "POST", body: multipart({ ...hire, email: "no-contact@example.com", hrContactId: "" }) });
+check(plain(await res.text()).includes("Choose the hire's HR contact"), "a hire without an HR contact is refused");
+res = await get("/hr/employees/new", { method: "POST", body: multipart({ ...hire, email: "bad-contact@example.com", hrContactId: "not-an-hr-user" }) });
+check(plain(await res.text()).includes("Choose an HR team member"), "an HR contact that isn't an HR user is refused");
+res = await get("/hr/employees/new", { method: "POST", body: multipart({ ...hire, email: "not-an-email", startDate: "2027-02-30" }) });
+html = plain(await res.text());
 check(html.includes('value="E2E Test Hire"'), "form keeps what was typed after an error");
 
 // 9. Duplicate email is refused.
@@ -375,7 +386,7 @@ html = await text("/me/chat/not-a-real-conversation");
 check(html.includes("Conversation not found"), "an unknown conversation shows not found");
 as("hr");
 html = await text(anaPage);
-check(html.includes("Questions for HR") && html.includes("Visa / residence") && html.includes("Can I change my visa to a different type?"), "HR sees the escalated question on Ana's page");
+check(html.includes("Their questions for you") && html.includes("HR contact:") && html.includes("Visa / residence") && html.includes("Can I change my visa to a different type?"), "HR sees the escalated question on Ana's page");
 
 // ---- HR inbox: HR replies, the hire sees it ----
 check(/data-testid="inbox-count"[^>]*>1</.test(html), "the HR nav shows 1 open question");
@@ -455,6 +466,62 @@ check(html.includes("Follow-up from the hire") && html.includes("Monday works fo
 check(html.includes("Sent by the hire") && html.includes("Can I take two days off"), "HR's inbox shows the question Ana sent directly");
 check(html.includes("Where do I register my address after moving in?"), "HR's inbox shows the answer Ana sent on");
 check(/data-testid="inbox-count"[^>]*>3</.test(await text("/hr/employees")), "the nav counts the 3 new open questions");
+
+// ---- One HR person per question: the hire picks who; each HR user sees only theirs ----
+html = await text("/hr/employees");
+check(html.includes('href="/hr/team"') && html.includes("Questions for you"), "HR nav links to the HR team and 'Questions for you'");
+html = await text("/hr/team");
+check(html.includes("HR team") && /data-testid="hr-team-row"[\s\S]*Demo HR Admin/.test(html), "the HR team page lists the HR users");
+res = await get("/hr/team", { method: "POST", body: multipart({ ...formInputs(html, 'data-testid="add-hr-form"').fields, name: "Kenji Sato", email: "kenji.e2e@example.com" }) });
+check(plain(await res.text()).includes("Kenji Sato was added"), "HR adds a colleague");
+res = await get("/hr/team", { method: "POST", body: multipart({ ...formInputs(await text("/hr/team"), 'data-testid="add-hr-form"').fields, name: "Ana again", email: "ana.souza@example.com" }) });
+check(plain(await res.text()).includes("already exists"), "a colleague can't reuse a hire's email");
+res = await clickForm("/hr/team", ">Create sign-in link<");
+const kenjiMatch = /data-testid="sign-in-link"[^>]*value="([^"]+)"|value="([^"]+)"[^>]*data-testid="sign-in-link"/.exec(plain(await res.text()));
+const kenjiUrl = kenjiMatch?.[1] ?? kenjiMatch?.[2];
+check(Boolean(kenjiUrl?.includes("/welcome/")), "the team page gives a sign-in link for the new colleague");
+jars.kenji = new Map();
+as("kenji");
+const kenjiPath = new URL(kenjiUrl).pathname;
+html = await text(kenjiPath);
+res = await get(kenjiPath, { method: "POST", body: multipart({ ...formInputs(html).fields, password: "kenji test password 789", confirm: "kenji test password 789" }) });
+check(res.headers.get("location")?.endsWith("/hr/employees"), "Kenji sets a password and is signed in to the HR pages", res.headers.get("location"));
+check(!/data-testid="inbox-count"/.test(await text("/hr/employees")), "Kenji starts with no questions: Ana's belong to her HR contact");
+
+as("employee");
+// The picker shows while "HR" is selected: Ana's visa chat starts on HR (HR replied there last).
+html = await text(visaChat);
+const kenjiOption = /<option[^>]*value="([^"]+)"[^>]*>Kenji Sato</.exec(html);
+check(/data-testid="hr-person"/.test(html) && Boolean(kenjiOption) && /Demo HR Admin(<!-- -->)? \((<!-- -->)?your HR contact/.test(html), "Ana's chat offers the HR team, marking her HR contact", kenjiOption?.[1]);
+res = await get("/me/chat", { method: "POST", body: multipart({ ...formInputs(await text("/me/chat"), 'name="question"').fields, to: "hr", hrId: kenjiOption?.[1], question: "Kenji only: can I get help with my housing contract?" }) });
+const kenjiChat = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+html = await text(kenjiChat);
+check(/<option[^>]*selected=""[^>]*>Kenji Sato|<option[^>]*value="[^"]+"[^>]*selected=""[^>]*>Kenji Sato/.test(html) || html.includes(`value="${kenjiOption?.[1]}" selected`), "in that chat the HR picker stays on Kenji");
+
+as("hr");
+html = await text("/hr/inbox?status=ALL");
+check(!html.includes("Kenji only"), "Ana's question to Kenji is not in the demo HR user's list");
+check(/data-testid="inbox-count"[^>]*>3</.test(html), "and not in their count");
+as("kenji");
+html = await text("/hr/inbox");
+const kenjiQ = /href="\/hr\/inbox\/([^"?/]+)"/.exec(html)?.[1];
+check(html.includes("Kenji only") && /data-testid="inbox-count"[^>]*>1</.test(html), "Kenji sees it in his list, with a count of 1", kenjiQ);
+const kenjiReply = formInputs(await text(`/hr/inbox/${kenjiQ}`), 'data-testid="reply-form"').fields;
+as("hr");
+html = await text(`/hr/inbox/${kenjiQ}`);
+check(html.includes("Question not found"), "another HR user can't open it, even by its link");
+res = await get(`/hr/inbox/${kenjiQ}`, { method: "POST", body: multipart({ ...kenjiReply, reply: "Butting in", intent: "close" }) });
+as("employee");
+check(!(await text(kenjiChat)).includes("Butting in"), "another HR user can't reply to it");
+as("kenji");
+html = await text(`/hr/inbox/${kenjiQ}`);
+check(/data-testid="forward-form"[\s\S]*Demo HR Admin/.test(html), "Kenji can forward it to a colleague");
+res = await get(`/hr/inbox/${kenjiQ}`, { method: "POST", body: multipart({ ...formInputs(html, 'data-testid="forward-form"').fields, to: hrSelfId }) });
+check((res.headers.get("location") ?? "").endsWith("/hr/inbox?saved=forwarded"), "forwarding returns Kenji to his list", res.headers.get("location"));
+check(!(await text("/hr/inbox?status=ALL")).includes("Kenji only"), "a forwarded question leaves Kenji's list");
+as("hr");
+check((await text("/hr/inbox")).includes("Kenji only"), "and shows up, open, in the colleague's list");
+res = await clickForm(`/hr/inbox/${kenjiQ}`, ">Close without replying<");
 as("employee");
 
 // ---- Company documents (HR uploads; the assistant quotes them) ----

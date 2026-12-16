@@ -49,7 +49,7 @@ export async function askAction(conversationId: string | null, prev: ChatFormSta
   try {
     // To HR: stored and put in the HR inbox; the assistant doesn't see or answer it.
     const result = toHr
-      ? await sendToHr(getDb(), { employeeId: me.employeeId, conversationId: id, text: question })
+      ? await sendToHr(getDb(), { employeeId: me.employeeId, conversationId: id, text: question, hrId: String(formData.get("hrId") ?? "") || null })
       : await askAssistant(getDb(), runClaude, { employeeId: me.employeeId, conversationId: id, question });
     if (!conversationId) newConversationId = result.conversationId;
   } catch (err) {
