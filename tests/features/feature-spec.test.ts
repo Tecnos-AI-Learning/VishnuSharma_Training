@@ -14,30 +14,23 @@ describe("HR employee tracker", () => {
   it.todo("rejects a hire with missing or invalid fields (zod)");
   it.todo("rejects a duplicate email");
   it.todo("edits and archives a hire; archived hires are hidden by default");
-  it.todo("shows progress % = done tasks / total tasks");
-  it.todo("filters hires with overdue tasks");
+  it.todo("creating a hire in the app generates their checklist (rules: tests/lib/checklist.test.ts)");
+  it.todo("shows each hire's progress % on the dashboard (calculation: progressPercent)");
+  it.todo("filters hires with overdue tasks (rule: isOverdue, with today in Japan time)");
   it.todo("exports hires to CSV with correct headers and escaping (commas, quotes, Japanese text)");
 });
 
-describe("Checklist generation", () => {
-  it.todo("creates one task per applicable template when a hire is created");
-  it.todo("due date = start date + template offset in days");
-  it.todo("resident registration task is due within 14 days of move-in");
-  it.todo("conditional templates (e.g. dependent family) apply only when the condition matches");
-  it.todo("editing a template does not change tasks already created for existing hires");
-  it.todo("task status moves todo → in_progress → done, and done records a completion date");
-  it.todo("a task past its due date and not done is reported as overdue");
+describe("Checklist templates & tasks (UI)", () => {
+  it.todo("HR can create, edit, reorder and deactivate templates");
+  it.todo("hire can change a task's status (rules: applyStatusChange)");
 });
 
-describe("Admin procedures guide", () => {
-  it.todo("seed includes articles: resident registration, My Number, health insurance, pension, bank account, inkan, phone/SIM, commuter pass, tax / nenmatsu chōsei");
-  it.todo("each procedure article has steps, required documents, and Japanese counter phrases");
-  it.todo("checklist tasks link to their guide article");
-  it.todo("articles are available in English and Japanese");
-});
-
-describe("Culture & daily life", () => {
-  it.todo("seed includes workplace etiquette (hōrensō, nemawashi, meetings, email), housing, garbage separation, transport, emergencies, healthcare");
+describe("Guides (UI)", () => {
+  // Content is covered by tests/db/seed.test.ts.
+  it.todo("hire can browse procedure, culture and daily-life articles in their language");
+  it.todo("a task shows a link to its guide article");
+  it.todo("unreviewed articles show a 'not yet checked by HR' notice");
+  it.todo("HR can edit an article and mark it reviewed");
   it.todo("articles are searchable by keyword");
 });
 
