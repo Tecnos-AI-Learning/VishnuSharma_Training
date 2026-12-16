@@ -12,6 +12,19 @@ An HR-facing platform for onboarding international employees in Japan. HR tracks
 
 Also built: **sign-in** and the **employee portal** (`/me`). The portal shows the hire's own checklist, where they can start, finish and reopen their tasks (only HR can skip), and the guides (`/me/guides`) in English or Japanese, with a language switch. The portal's interface text is in `src/lib/portal-text.ts`; the app-wide EN/JA step will move it to next-intl.
 
+The **assistant chat** (`/me/chat`, `src/lib/chat.ts`) works like this:
+1. Search the guides for the question plus the previous question (`src/lib/knowledge/search.ts`). The search is in memory: guides are split at their `##` headings and ranked with BM25. English is matched on words, ignoring accents; Japanese on overlapping 2-character pieces, with pieces that are mostly hiragana counting less.
+2. Send the top 6 sections as [S1]..[S6] sources, with the hire's details and the last 6 messages, through `runClaude` (the `claude -p` CLI).
+3. Keep only the quotes that `verifyQuotes` finds in their source.
+4. Store the question and answer in one transaction, plus an `Escalation` when Claude asks to hand over to HR.
+
+Other chat rules:
+- Escalations get the same timestamp as their answer, which is how the chat places the "passed to HR" note.
+- HR sees escalations on the hire's page. There's no HR reply yet; that comes with the inbox.
+- Each hire can ask 30 questions an hour (in memory).
+- Failures save nothing and show the hire a plain message; the details go to the server log.
+- The e2e run points `CLAUDE_BIN` at `tests/helpers/fake-claude.mjs` (scenario `assistant`). `npm run test:live` exercises the real chat (`tests/setup/chat-live.test.ts`).
+
 How features are built:
 - Data logic lives in `src/lib/*.ts` (employees, templates, portal, sessions). Every function takes `db` as a parameter, so `tests/db/*.test.ts` run it against a throwaway DB (`tests/helpers/test-db.ts`).
 - Pages and server actions in `src/app/` are thin wrappers around it.

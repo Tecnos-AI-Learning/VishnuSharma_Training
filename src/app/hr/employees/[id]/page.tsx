@@ -11,6 +11,16 @@ import { getEmployeeDetail } from "@/lib/employees";
 import { EmployeeForm } from "@/components/employee-form";
 import { LANGUAGE_LABEL, ProgressBar, TableSkeleton, TaskStatusBadge } from "@/components/ui";
 import { signInStatus } from "@/lib/sessions";
+import { listEscalations } from "@/lib/chat";
+
+const ESCALATION_LABEL: Record<string, string> = {
+  visa: "Visa / residence",
+  pay: "Pay",
+  harassment: "Harassment",
+  medical: "Health / medical",
+  not_in_sources: "Not in the guides",
+  other: "Other",
+};
 import { SignInLinkPanel } from "@/components/sign-in-link";
 import { changeTaskStatusAction, createSignInLinkAction, setEmployeeStatusAction, updateEmployeeAction } from "../actions";
 
@@ -60,6 +70,8 @@ async function EmployeeDetail({
   const archived = employee.status === "ARCHIVED";
   const overdueCount = employee.tasks.filter((t) => isOverdue(t, today)).length;
   const signIn = employee.userId ? await signInStatus(getDb(), employee.userId) : null;
+  const escalations = await listEscalations(getDb(), employee.id);
+  const openEscalations = escalations.filter((e) => e.status === "OPEN").length;
 
   return (
     <div className="space-y-8">
@@ -90,6 +102,41 @@ async function EmployeeDetail({
           </button>
         </form>
       </div>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">
+          Questions for HR{" "}
+          {openEscalations > 0 && (
+            <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-xs font-medium text-amber-800">{openEscalations} open</span>
+          )}
+        </h2>
+        {escalations.length === 0 ? (
+          <p className="text-sm text-zinc-600">The assistant hasn&apos;t passed any of {employee.fullName}&apos;s questions to HR.</p>
+        ) : (
+          <ul className="max-w-3xl space-y-2" data-testid="escalations">
+            {escalations.map((e) => {
+              const asked = e.conversation?.messages.filter((m) => m.createdAt <= e.createdAt).at(-1)?.content;
+              return (
+                <li key={e.id} className="rounded-lg border border-zinc-200 bg-white p-4 text-sm">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">{ESCALATION_LABEL[e.reason] ?? e.reason}</span>
+                    <span className="tabular-nums">{e.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC</span>
+                    <span>{e.status === "OPEN" ? "Open" : "Closed"}</span>
+                  </div>
+                  <p className="mt-2 text-zinc-800">{e.summary}</p>
+                  {asked && asked !== e.summary && (
+                    <p className="mt-2 border-l-2 border-zinc-200 pl-3 text-zinc-600">
+                      <span className="text-xs text-zinc-500">They asked: </span>
+                      {asked}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="text-xs text-zinc-500">Contact the hire directly for now. Replying from here comes with the HR inbox.</p>
+      </section>
 
       {signIn && (
         <section className="space-y-3">

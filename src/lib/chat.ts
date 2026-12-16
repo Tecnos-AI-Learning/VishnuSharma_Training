@@ -1,0 +1,212 @@
+// The onboarding assistant's chat: find relevant guide sections, ask Claude (through the Claude Code
+// CLI, see src/lib/ai/claude-cli.ts), keep only quotes that really appear in the sources, store the
+// exchange, and hand questions to HR when Claude says so.
+// Every function is scoped to one hire's employeeId, which callers take from requireEmployee().
+import type { PrismaClient } from "@/generated/prisma/client";
+import { answerJsonSchema, parseAnswer, verifyQuotes, type Answer, type Source } from "@/lib/ai/answer-schema";
+import { ASSISTANT_SYSTEM_PROMPT, buildUserPrompt, type HistoryMessage } from "@/lib/ai/assistant-prompt";
+import type { ClaudeRunner } from "@/lib/ai/claude-cli";
+import { formatDateOnly } from "@/lib/dates";
+import { NotFoundError } from "@/lib/employees";
+import { detectLang, getGuideIndex } from "@/lib/knowledge/search";
+
+export const MAX_QUESTION_CHARS = 2000;
+/** Earlier messages sent along with each question. */
+const HISTORY_MESSAGES = 6;
+const SOURCES_PER_QUESTION = 6;
+
+export class InvalidQuestionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidQuestionError";
+  }
+}
+
+/** A quote shown under an answer, linked to the guide it came from. Stored as JSON in Message.citations. */
+export interface Citation {
+  slug: string;
+  title: string;
+  quote: string;
+}
+
+export type EscalationReason = Answer["escalate"]["reason"];
+
+export interface AskResult {
+  conversationId: string;
+  answer: string;
+  citations: Citation[];
+  escalated: { reason: EscalationReason } | null;
+}
+
+function checkQuestion(question: string): string {
+  const q = question.trim();
+  if (!q) throw new InvalidQuestionError("Type a question first.");
+  if (q.length > MAX_QUESTION_CHARS) throw new InvalidQuestionError(`Questions can be at most ${MAX_QUESTION_CHARS} characters.`);
+  return q;
+}
+
+export async function askAssistant(
+  db: PrismaClient,
+  runner: ClaudeRunner,
+  input: { employeeId: string; conversationId?: string | null; question: string },
+): Promise<AskResult> {
+  const question = checkQuestion(input.question);
+
+  const conversation = input.conversationId
+    ? await db.conversation.findUnique({
+        where: { id: input.conversationId },
+        include: { messages: { orderBy: { createdAt: "desc" }, take: HISTORY_MESSAGES } },
+      })
+    : null;
+  // Someone else's conversation looks exactly like a missing one.
+  if (input.conversationId && (!conversation || conversation.employeeId !== input.employeeId)) throw new NotFoundError("Conversation");
+
+  const employee = await db.employee.findUnique({
+    where: { id: input.employeeId },
+    include: { tasks: { where: { status: { in: ["TODO", "IN_PROGRESS"] } }, orderBy: { dueDate: "asc" }, take: 8 } },
+  });
+  if (!employee) throw new NotFoundError("Employee");
+
+  const history: HistoryMessage[] = (conversation?.messages ?? [])
+    .slice()
+    .reverse()
+    .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
+    .map((m) => ({ role: m.role === "USER" ? "employee" : "assistant", text: m.content }));
+
+  // Search with the question plus the previous question, so follow-ups ("what do I bring?") still find the topic.
+  const previousQuestion = [...history].reverse().find((m) => m.role === "employee")?.text ?? "";
+  const lang = detectLang(question);
+  const index = await getGuideIndex(db);
+  const hits = index.search(`${question} ${previousQuestion}`, { limit: SOURCES_PER_QUESTION, lang });
+  const sources: (Source & { slug: string })[] = hits.map((h, i) => ({
+    id: `S${i + 1}`,
+    title: h.section.heading ? `${h.section.articleTitle} › ${h.section.heading}` : h.section.articleTitle,
+    text: h.section.text,
+    articleId: h.section.articleId,
+    slug: h.section.slug,
+  }));
+
+  const prompt = buildUserPrompt(
+    question,
+    sources,
+    {
+      name: employee.fullName,
+      prefecture: employee.prefecture,
+      municipality: employee.municipality,
+      startDate: formatDateOnly(employee.startDate),
+      openTasks: employee.tasks.map((t) => (lang === "ja" ? t.titleJa : t.titleEn)),
+    },
+    history,
+  );
+
+  const result = await runner({ prompt, systemPrompt: ASSISTANT_SYSTEM_PROMPT, jsonSchema: answerJsonSchema });
+  const answer = parseAnswer(result.structured);
+
+  const citations: Citation[] = verifyQuotes(answer, sources).map((v) => {
+    const src = v.source as Source & { slug: string };
+    return { slug: src.slug, title: src.title, quote: v.quote };
+  });
+  const escalate = answer.escalate.needed && answer.escalate.reason !== "none" ? answer.escalate : null;
+
+  // Store everything only once Claude has answered, so a failed call leaves no half-finished exchange.
+  const conversationId = await db.$transaction(async (tx) => {
+    const id =
+      conversation?.id ??
+      (
+        await tx.conversation.create({
+          data: { employeeId: input.employeeId, title: question.length > 60 ? `${question.slice(0, 57)}…` : question },
+        })
+      ).id;
+    const asked = new Date();
+    await tx.message.create({ data: { conversationId: id, role: "USER", content: question, createdAt: asked } });
+    await tx.message.create({
+      data: {
+        conversationId: id,
+        role: "ASSISTANT",
+        content: answer.answer,
+        citations: JSON.stringify(citations),
+        // 1 ms later, so the order is stable even on fast machines.
+        createdAt: new Date(asked.getTime() + 1),
+      },
+    });
+    if (escalate) {
+      await tx.escalation.create({
+        data: {
+          employeeId: input.employeeId,
+          conversationId: id,
+          reason: escalate.reason,
+          summary: escalate.summary || question,
+          // Same time as the answer, so the chat can show the "passed to HR" note under it.
+          createdAt: new Date(asked.getTime() + 1),
+        },
+      });
+    }
+    await tx.conversation.update({ where: { id }, data: { updatedAt: new Date() } });
+    return id;
+  });
+
+  return { conversationId, answer: answer.answer, citations, escalated: escalate ? { reason: escalate.reason } : null };
+}
+
+export async function listConversations(db: PrismaClient, employeeId: string) {
+  return db.conversation.findMany({
+    where: { employeeId },
+    select: { id: true, title: true, updatedAt: true },
+    orderBy: { updatedAt: "desc" },
+    take: 50,
+  });
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "USER" | "ASSISTANT" | "HR";
+  content: string;
+  citations: Citation[];
+  createdAt: Date;
+  /** True for an assistant answer that passed the question to HR. */
+  escalated: boolean;
+}
+
+/** A hire's own conversation with its messages and escalations, or null (also for someone else's). */
+export async function getConversation(db: PrismaClient, employeeId: string, conversationId: string) {
+  const c = await db.conversation.findUnique({
+    where: { id: conversationId },
+    include: {
+      messages: { orderBy: { createdAt: "asc" } },
+      escalations: { select: { id: true, reason: true, status: true, createdAt: true } },
+    },
+  });
+  if (!c || c.employeeId !== employeeId) return null;
+  const escalatedAt = new Set(c.escalations.map((e) => e.createdAt.getTime()));
+  const messages: ChatMessage[] = c.messages.map((m) => ({
+    id: m.id,
+    role: m.role,
+    content: m.content,
+    citations: parseCitations(m.citations),
+    createdAt: m.createdAt,
+    escalated: m.role === "ASSISTANT" && escalatedAt.has(m.createdAt.getTime()),
+  }));
+  return { id: c.id, title: c.title, messages, escalations: c.escalations };
+}
+
+export function parseCitations(json: string | null): Citation[] {
+  if (!json) return [];
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!Array.isArray(value)) return [];
+    return value.filter(
+      (c): c is Citation => typeof c?.slug === "string" && typeof c?.title === "string" && typeof c?.quote === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Questions the assistant handed to HR for one hire, newest first (shown on the HR hire page). */
+export async function listEscalations(db: PrismaClient, employeeId: string) {
+  return db.escalation.findMany({
+    where: { employeeId },
+    orderBy: { createdAt: "desc" },
+    include: { conversation: { select: { messages: { where: { role: "USER" }, orderBy: { createdAt: "asc" }, select: { content: true, createdAt: true } } } } },
+  });
+}

@@ -34,6 +34,9 @@ async function PortalHeader() {
         <Link href="/me/guides" className="text-zinc-700 hover:text-sky-800">
           {t.navGuides}
         </Link>
+        <Link href="/me/chat" className="font-medium text-sky-800 hover:text-sky-900">
+          {t.navChat}
+        </Link>
       </nav>
       <div className="ml-auto flex items-center gap-3 text-sm">
         <div className="flex overflow-hidden rounded-md border border-zinc-300" role="group" aria-label={t.language}>

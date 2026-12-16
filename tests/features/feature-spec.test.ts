@@ -1,17 +1,13 @@
 // Acceptance spec for the v1 features that are NOT built yet (every case is `todo`).
 // As each feature is built, turn its todos into real tests against the code in src/ and delete them here.
-// Built so far: HR employee tracker, checklist templates, sign-in, and the employee portal (own
-// checklist, guides in EN/JA). Tests: tests/db/*.test.ts, tests/lib/access-guard.test.ts,
-// tests/e2e/hr-tracker.e2e.mjs.
+// Built so far: HR employee tracker, checklist templates, sign-in, the employee portal (own
+// checklist, guides in EN/JA) and the assistant chat over the guides, with escalation records.
+// Tests: tests/db/*.test.ts, tests/lib/*.test.ts, tests/e2e/hr-tracker.e2e.mjs, tests/setup/chat-live.test.ts.
 import { describe, it } from "vitest";
-
-describe("Auth & roles (remaining)", () => {
-  it.todo("Employee cannot read another employee's conversations (when chat exists)");
-});
 
 describe("Guides (remaining)", () => {
   it.todo("HR can edit an article and mark it reviewed");
-  it.todo("articles are searchable by keyword");
+  it.todo("hires can search the guides by keyword (the search exists for the assistant: src/lib/knowledge/search.ts)");
 });
 
 describe("Document upload & retrieval", () => {
@@ -23,19 +19,16 @@ describe("Document upload & retrieval", () => {
   it.todo("deleting a document removes its chunks from search");
 });
 
-describe("AI chat (via runClaude + answerJsonSchema; CLI wrapper covered by tests/lib/claude-cli.test.ts)", () => {
-  it.todo("shows a 'thinking…' state while waiting, then the answer (no token streaming in v1)");
-  it.todo("puts retrieved chunks in the prompt as [S1]..[Sn] sources via buildUserPrompt");
-  it.todo("shows only quotes that pass verifyQuotes, linked to their document or article");
-  it.todo("includes the hire's location, start date and open checklist tasks in the prompt");
-  it.todo("says it doesn't know instead of inventing an answer when no source matches");
-  it.todo("shows a friendly message for each ClaudeError (not installed, not logged in, usage limit, timeout, bad output)");
-  it.todo("saves every conversation turn, with verified citations as JSON");
+describe("AI chat (remaining)", () => {
+  // Built and tested in tests/db/chat.test.ts, tests/lib/search.test.ts, the e2e run and the live test.
+  it.todo("answers from uploaded company documents as well as the guides (after document upload)");
+  it.todo("says it doesn't know instead of inventing an answer when no source matches (live check)");
+  it.todo("askAction shows the right message for each ClaudeError (not installed, not logged in, usage limit, timeout, bad output)");
 });
 
-describe("Escalation to HR", () => {
-  it.todo("an answer with escalate.needed (visa, pay, harassment, medical, not_in_sources) creates an Escalation");
-  it.todo("an escalation creates a ticket in the HR inbox with reason and summary");
+describe("Escalation to HR (remaining)", () => {
+  // Escalations are created and listed on the HR hire page (tests/db/chat.test.ts, e2e).
+  it.todo("an HR inbox lists open escalations across all hires");
   it.todo("HR reply appears in the hire's chat");
   it.todo("HR can close a ticket");
 });

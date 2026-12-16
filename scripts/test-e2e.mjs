@@ -41,7 +41,14 @@ if (!hrLink) {
 
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(PORT)], {
   cwd: root,
-  env: { ...process.env, DATABASE_URL: "file:./prisma/e2e.db" },
+  env: {
+    ...process.env,
+    DATABASE_URL: "file:./prisma/e2e.db",
+    // The assistant uses a stand-in for the `claude` CLI, so the e2e run costs no Claude usage.
+    // `npm run test:live` covers the real CLI.
+    CLAUDE_BIN: path.join(root, "tests/helpers/fake-claude.mjs"),
+    FAKE_CLAUDE_SCENARIO: "assistant",
+  },
   stdio: ["ignore", "pipe", "pipe"],
   windowsHide: true,
 });

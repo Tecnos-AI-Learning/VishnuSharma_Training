@@ -22,6 +22,25 @@ process.stdin.on("end", async () => {
     case "ok":
       process.stdout.write(result({ result: `echo:${stdin.length}` }));
       break;
+    case "assistant": {
+      // Behaves like the onboarding assistant (used by the e2e run): answers by quoting the first line
+      // of source S1, and passes visa questions to HR.
+      const question = /<question>\n([\s\S]*?)\n<\/question>/.exec(stdin)?.[1] ?? "";
+      const s1 = /\[S1\] ([^\n]*)\n([\s\S]*?)(?:\n\n---\n\n|\n<\/sources>)/.exec(stdin);
+      const quoteLine = s1?.[2].split("\n").map((l) => l.trim()).find((l) => l.length > 20) ?? "";
+      const visa = /visa|ビザ|在留資格/i.test(question);
+      const structured = {
+        answer: visa
+          ? "I can't advise on visas myself, so I've passed your question to HR. They will contact you."
+          : `**Short answer:** see the guide *${s1?.[1] ?? "(no source)"}*.\n\n- Step one\n- Step two`,
+        quotes: quoteLine && !visa ? [{ source: "S1", quote: quoteLine }] : [],
+        escalate: visa
+          ? { needed: true, reason: "visa", summary: `Visa question from the hire: ${question.slice(0, 200)}` }
+          : { needed: false, reason: "none", summary: "" },
+      };
+      process.stdout.write(result({ result: JSON.stringify(structured), structured_output: structured }));
+      break;
+    }
     case "structured":
       process.stdout.write(result({ result: '{"answer":"hi"}', structured_output: { answer: "hi" } }));
       break;

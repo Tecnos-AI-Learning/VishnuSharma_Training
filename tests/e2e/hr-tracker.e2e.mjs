@@ -342,6 +342,41 @@ html = await text("/me/guides/no-such-guide");
 check(html.includes("ガイドが見つかりません"), "unknown guide shows not found");
 res = await clickForm("/me", ">English<");
 
+// ---- Assistant chat (the server uses the fake `claude` in "assistant" mode) ----
+as("employee");
+html = await text("/me");
+check(html.includes('href="/me/chat"') && html.includes("Ask the assistant"), "portal nav links to the assistant");
+html = await text("/me/chat");
+check(html.includes("You could ask:") && /name="question"/.test(html), "new chat shows suggestions and a question box");
+const askOn = async (page, question) => {
+  const form = formInputs(await text(page), 'name="question"').fields;
+  return get(page, { method: "POST", body: multipart({ ...form, question }) });
+};
+res = await askOn("/me/chat", "   ");
+check(plain(await res.text()).includes("Type a question first."), "an empty question is refused");
+res = await askOn("/me/chat", "Where do I register my address after moving in?");
+const chatPath = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+check([303, 307].includes(res.status) && /^\/me\/chat\/[^/]+$/.test(chatPath), "asking starts a conversation and opens it", `${res.status} ${chatPath}`);
+html = await text(chatPath);
+check(html.includes("Where do I register my address after moving in?") && /data-testid="assistant-message"/.test(html), "the question and the answer are shown");
+check(html.includes("<blockquote") && html.includes('href="/me/guides/resident-registration"'), "the answer quotes the guide and links to it");
+check(html.includes("<strong>Short answer:</strong>") && html.includes("<li>Step one</li>"), "the answer's formatting is rendered");
+res = await askOn(chatPath, "What should I bring?");
+html = await text(chatPath);
+check((html.match(/data-testid="assistant-message"/g) ?? []).length === 2, "a follow-up continues the same conversation", `HTTP ${res.status}`);
+res = await askOn("/me/chat", "Can I change my visa to a different type?");
+const visaChat = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+html = await text(visaChat);
+check(html.includes("This question was passed to HR"), "a visa question is passed to HR, and the hire is told");
+html = await text("/me/chat");
+check(html.includes("Where do I register my address") && html.includes("Can I change my visa"), "past conversations are listed");
+html = await text("/me/chat/not-a-real-conversation");
+check(html.includes("Conversation not found"), "an unknown conversation shows not found");
+as("hr");
+html = await text(anaPage);
+check(html.includes("Questions for HR") && html.includes("Visa / residence") && html.includes("Can I change my visa to a different type?"), "HR sees the escalated question on Ana's page");
+as("employee");
+
 // 23. Signing out ends the session for real.
 const anaToken = jars.employee.get("oa_session");
 res = await clickForm("/me", ">Sign out<");
