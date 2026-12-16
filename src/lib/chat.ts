@@ -76,7 +76,10 @@ export async function askAssistant(
   const history: HistoryMessage[] = (conversation?.messages ?? [])
     .slice()
     .reverse()
-    .map((m) => ({ role: m.role === "USER" ? "employee" : m.role === "HR" ? "hr" : "assistant", text: m.content }));
+    .map((m) => ({
+      role: m.role === "USER" ? "employee" : m.role === "HR" ? "hr" : "assistant",
+      text: m.sentToHr ? `(to HR) ${m.content}` : m.content,
+    }));
 
   // Search with the question plus the previous question, so follow-ups ("what do I bring?") still find the topic.
   const previousQuestion = [...history].reverse().find((m) => m.role === "employee")?.text ?? "";
@@ -161,6 +164,93 @@ export async function askAssistant(
   return { conversationId, answer: answer.answer, citations, escalated: escalate ? { reason: escalate.reason } : null };
 }
 
+/** Escalation reasons for messages the hire sent to HR themselves (the assistant uses the others). */
+export const HIRE_SENT_REASONS = ["requested", "follow_up"] as const;
+
+export type Recipient = "assistant" | "hr";
+
+/**
+ * Who the hire's next message goes to by default: HR when the conversation's latest message is a reply
+ * from HR or the hire's own message to HR (a back-and-forth with HR), otherwise the assistant.
+ */
+export function defaultRecipient(messages: { role: string; sentToHr: boolean }[]): Recipient {
+  const last = messages.at(-1);
+  return last && (last.role === "HR" || (last.role === "USER" && last.sentToHr)) ? "hr" : "assistant";
+}
+
+/**
+ * Sends the hire's message straight to HR (the assistant doesn't answer it). Starts a conversation
+ * if there's none. Opens a question in the HR inbox unless one is already open for this conversation;
+ * HR then sees the new message there.
+ */
+export async function sendToHr(db: PrismaClient, input: { employeeId: string; conversationId?: string | null; text: string }) {
+  const text = checkQuestion(input.text);
+  const conversation = input.conversationId
+    ? await db.conversation.findUnique({
+        where: { id: input.conversationId },
+        select: { employeeId: true, escalations: { select: { status: true } }, messages: { where: { role: "HR" }, take: 1, select: { id: true } } },
+      })
+    : null;
+  if (input.conversationId && (!conversation || conversation.employeeId !== input.employeeId)) throw new NotFoundError("Conversation");
+  const alreadyOpen = conversation?.escalations.some((e) => e.status === "OPEN") ?? false;
+  const hadHrReply = (conversation?.messages.length ?? 0) > 0;
+
+  return db.$transaction(async (tx) => {
+    const id =
+      input.conversationId ??
+      (await tx.conversation.create({ data: { employeeId: input.employeeId, title: text.length > 60 ? `${text.slice(0, 57)}…` : text } })).id;
+    const now = new Date();
+    await tx.message.create({ data: { conversationId: id, role: "USER", content: text, sentToHr: true, createdAt: now } });
+    if (!alreadyOpen) {
+      await tx.escalation.create({
+        data: {
+          employeeId: input.employeeId,
+          conversationId: id,
+          reason: hadHrReply ? "follow_up" : "requested",
+          summary: text.length > 300 ? `${text.slice(0, 297)}…` : text,
+          createdAt: now,
+        },
+      });
+    }
+    await tx.conversation.update({ where: { id }, data: { updatedAt: now } });
+    return { conversationId: id, openedQuestion: !alreadyOpen };
+  });
+}
+
+/**
+ * The hire found an assistant answer wasn't enough: passes that question and answer to HR. The
+ * escalation gets the answer's timestamp, so the chat shows the "passed to HR" note under it.
+ */
+export async function sendAnswerToHr(db: PrismaClient, input: { employeeId: string; messageId: string }) {
+  const msg = await db.message.findUnique({
+    where: { id: input.messageId },
+    include: { conversation: { select: { id: true, employeeId: true, escalations: { select: { createdAt: true } } } } },
+  });
+  if (!msg || msg.conversation.employeeId !== input.employeeId || msg.role !== "ASSISTANT") throw new NotFoundError("Message");
+  if (msg.conversation.escalations.some((e) => e.createdAt.getTime() === msg.createdAt.getTime())) {
+    return { conversationId: msg.conversationId, alreadySent: true };
+  }
+  const question = await db.message.findFirst({
+    where: { conversationId: msg.conversationId, role: "USER", createdAt: { lte: msg.createdAt } },
+    orderBy: { createdAt: "desc" },
+    select: { content: true },
+  });
+  const summary = `The hire says the assistant's answer wasn't enough and asks HR to help with: ${question?.content ?? "(question not found)"}`;
+  await db.$transaction([
+    db.escalation.create({
+      data: {
+        employeeId: input.employeeId,
+        conversationId: msg.conversationId,
+        reason: "requested",
+        summary: summary.length > 500 ? `${summary.slice(0, 497)}…` : summary,
+        createdAt: msg.createdAt,
+      },
+    }),
+    db.conversation.update({ where: { id: msg.conversationId }, data: { updatedAt: new Date() } }),
+  ]);
+  return { conversationId: msg.conversationId, alreadySent: false };
+}
+
 /** The hire's conversations, newest first. `hrReplied`: the latest message is a reply from HR. */
 export async function listConversations(db: PrismaClient, employeeId: string) {
   const rows = await db.conversation.findMany({
@@ -182,6 +272,8 @@ export interface ChatMessage {
   escalated: boolean;
   /** For HR replies: the HR person's name. */
   authorName: string | null;
+  /** A hire's message that went to HR instead of the assistant. */
+  sentToHr: boolean;
 }
 
 /** A hire's own conversation with its messages and escalations, or null (also for someone else's). */
@@ -203,8 +295,9 @@ export async function getConversation(db: PrismaClient, employeeId: string, conv
     createdAt: m.createdAt,
     escalated: m.role === "ASSISTANT" && escalatedAt.has(m.createdAt.getTime()),
     authorName: m.role === "HR" ? (m.author?.name ?? null) : null,
+    sentToHr: m.sentToHr,
   }));
-  return { id: c.id, title: c.title, messages, escalations: c.escalations };
+  return { id: c.id, title: c.title, messages, escalations: c.escalations, defaultTo: defaultRecipient(messages) };
 }
 
 export function parseCitations(json: string | null): Citation[] {

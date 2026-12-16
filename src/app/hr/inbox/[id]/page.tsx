@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { requireHr } from "@/lib/auth";
 import { parseCitations } from "@/lib/chat";
 import { getDb } from "@/lib/db";
-import { ESCALATION_LABEL, formatJst, getInboxItem, MAX_REPLY_CHARS } from "@/lib/inbox";
+import { ESCALATION_LABEL, formatJst, getInboxItem, MAX_REPLY_CHARS, sentByHire } from "@/lib/inbox";
 import { Markdown } from "@/components/markdown";
 import { ReplyForm } from "@/components/reply-form";
 import { LANGUAGE_LABEL, TableSkeleton } from "@/components/ui";
@@ -83,8 +83,11 @@ async function InboxItem({
       </div>
 
       <section className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-        <p className="text-xs font-medium uppercase tracking-wide text-amber-800">Assistant&apos;s summary for HR</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-amber-800">
+          {sentByHire(item.reason) ? `${item.employee.fullName} sent this to HR` : "Assistant's summary for HR"}
+        </p>
         <p className="mt-1 text-zinc-900">{item.summary}</p>
+        <p className="mt-2 text-xs text-zinc-500">Newer messages from the hire are at the bottom of the conversation.</p>
       </section>
 
       <section className="space-y-3">

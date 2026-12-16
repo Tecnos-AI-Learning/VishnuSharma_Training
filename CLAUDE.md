@@ -34,6 +34,10 @@ The **assistant chat** (`/me/chat`, `src/lib/chat.ts`) works like this:
 - The hire sees replies in the chat with the HR person's name. The chat sidebar and `/me` flag conversations whose latest message is from HR (no read tracking).
 - HR replies go into the conversation history sent to Claude, labelled "HR (a person)", and the system prompt tells Claude not to contradict them.
 - The hire's page in the HR tracker links each of their questions to the inbox.
+- Hires can also write to HR themselves (`sendToHr`, `sendAnswerToHr` in `src/lib/chat.ts`):
+  - The composer has a "Send to: Assistant / HR" switch (form field `to`). A message to HR is stored with `Message.sentToHr` and never sent to Claude. It opens an escalation with reason `requested`, or `follow_up` if HR has replied in that conversation before, unless one is already open there. In that case HR sees "New message" in the inbox instead.
+  - "Not enough? Send this to HR" under an assistant answer creates a `requested` escalation with the answer's timestamp, so the "passed to HR" note appears under it. Repeat clicks do nothing.
+  - `defaultRecipient`: the switch starts on HR when the conversation's latest message is from HR or is the hire's own message to HR.
 
 Other chat rules:
 - Escalations get the same timestamp as their answer, which is how the chat places the "passed to HR" note.

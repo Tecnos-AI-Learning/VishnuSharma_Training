@@ -12,7 +12,14 @@ export const ESCALATION_LABEL: Record<string, string> = {
   medical: "Health / medical",
   not_in_sources: "Not in the guides",
   other: "Other",
+  requested: "Sent by the hire",
+  follow_up: "Follow-up from the hire",
 };
+
+/** True when the hire chose to send it to HR (not the assistant's decision). */
+export function sentByHire(reason: string): boolean {
+  return reason === "requested" || reason === "follow_up";
+}
 
 export type InboxFilter = "OPEN" | "CLOSED" | "ALL";
 
@@ -45,14 +52,20 @@ export async function listInbox(db: PrismaClient, filter: InboxFilter = "OPEN") 
     include: {
       employee: { select: { id: true, fullName: true, status: true } },
       conversation: {
-        select: { messages: { where: { role: { in: ["USER", "HR"] } }, orderBy: { createdAt: "asc" }, select: { role: true, content: true, createdAt: true } } },
+        select: {
+          messages: { where: { role: { in: ["USER", "HR"] } }, orderBy: { createdAt: "asc" }, select: { role: true, content: true, createdAt: true, sentToHr: true } },
+        },
       },
     },
     take: 200,
   });
   return rows.map((e) => {
     const messages = e.conversation?.messages ?? [];
+    // The hire wrote to HR again after this question came in, and HR hasn't answered since.
+    const lastToOrFromHr = messages.filter((m) => m.role === "HR" || m.sentToHr).at(-1);
+    const newMessage = Boolean(lastToOrFromHr && lastToOrFromHr.role === "USER" && lastToOrFromHr.createdAt > e.createdAt);
     return {
+      newMessage,
       id: e.id,
       reason: e.reason,
       summary: e.summary,

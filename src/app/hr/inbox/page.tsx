@@ -73,7 +73,13 @@ async function InboxList({ searchParams }: { searchParams: PageProps<"/hr/inbox"
                   ) : (
                     <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-medium text-zinc-600">Closed</span>
                   )}
-                  {e.replied && <span className="text-emerald-700">Replied</span>}
+                  {e.newMessage ? (
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 font-medium text-white" data-testid="new-message">
+                      New message
+                    </span>
+                  ) : (
+                    e.replied && <span className="text-emerald-700">Replied</span>
+                  )}
                 </div>
                 <p className="mt-2 line-clamp-2 text-zinc-800">{e.question ?? e.summary}</p>
                 {e.question && e.question !== e.summary && <p className="mt-1 line-clamp-1 text-xs text-zinc-500">Summary: {e.summary}</p>}

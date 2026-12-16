@@ -259,6 +259,8 @@ model Message {
   content        String
   /// JSON array of citations returned by Claude ({ title, citedText, documentId? articleId? }).
   citations      String?
+  /// A hire's message addressed to HR instead of the assistant (not sent to Claude).
+  sentToHr       Boolean      @default(false)
   /// For HR replies: the HR user who wrote it.
   authorId       String?
   author         User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)

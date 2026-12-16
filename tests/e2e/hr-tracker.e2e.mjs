@@ -426,6 +426,35 @@ html = await text("/hr/inbox?status=CLOSED");
 check(html.includes(inboxPath), "Close without replying closes it");
 html = await text("/hr/inbox/not-a-real-question");
 check(html.includes("Question not found"), "an unknown question shows not found");
+
+// ---- Hires writing to HR themselves ----
+as("employee");
+const sendOn = async (page, to, question) => {
+  const form = formInputs(await text(page), 'name="question"').fields;
+  return get(page, { method: "POST", body: multipart({ ...form, question, to }) });
+};
+html = await text(visaChat);
+check(/data-testid="send-to-hr"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-testid="send-to-hr"/.test(html), "after HR's reply, Ana's next message goes to HR by default");
+const assistantCountBefore = (html.match(/data-testid="assistant-message"/g) ?? []).length;
+res = await sendOn(visaChat, "hr", "Monday works for me. Should I bring my passport too?");
+html = await text(visaChat);
+check(/data-testid="message-to-hr"[\s\S]*Should I bring my passport too\?/.test(html) && html.includes("Sent to HR. They will reply here."), "Ana's follow-up shows as sent to HR");
+check((html.match(/data-testid="assistant-message"/g) ?? []).length === assistantCountBefore, "the assistant doesn't answer a message meant for HR");
+res = await sendOn("/me/chat", "hr", "Can I take two days off next week for a family event?");
+const directChat = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+html = await text(directChat);
+check(/^\/me\/chat\/[^/]+$/.test(directChat) && html.includes("Can I take two days off") && !/data-testid="assistant-message"/.test(html), "Ask HR from a new chat starts a conversation with HR only", directChat);
+html = await text(chatPath);
+check(html.includes("Not enough? Send this to HR"), "assistant answers offer 'Send this to HR'");
+res = await clickForm(chatPath, ">Not enough? Send this to HR<");
+html = await text(chatPath);
+check(html.includes("This question was passed to HR"), "sending an answer to HR marks it as passed on");
+as("hr");
+html = await text("/hr/inbox");
+check(html.includes("Follow-up from the hire") && html.includes("Monday works for me"), "HR's inbox shows Ana's follow-up as a new open question");
+check(html.includes("Sent by the hire") && html.includes("Can I take two days off"), "HR's inbox shows the question Ana sent directly");
+check(html.includes("Where do I register my address after moving in?"), "HR's inbox shows the answer Ana sent on");
+check(/data-testid="inbox-count"[^>]*>3</.test(await text("/hr/employees")), "the nav counts the 3 new open questions");
 as("employee");
 
 // ---- Company documents (HR uploads; the assistant quotes them) ----

@@ -14,6 +14,13 @@ export interface ComposerText {
   disclaimer: string;
   suggestionsTitle: string;
   suggestions: readonly string[];
+  sendTo: string;
+  toAssistant: string;
+  toHr: string;
+  placeholderHr: string;
+  hrNote: string;
+  sending: string;
+  toHrTag: string;
 }
 
 export function ChatComposer({
@@ -22,15 +29,20 @@ export function ChatComposer({
   maxLength,
   showSuggestions,
   lang,
+  defaultTo = "assistant",
 }: {
   action: Action;
   text: ComposerText;
   maxLength: number;
   showSuggestions: boolean;
   lang: string;
+  /** Who the message goes to unless the hire switches: HR during a back-and-forth with HR. */
+  defaultTo?: "assistant" | "hr";
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const [asked, setAsked] = useState("");
+  const [to, setTo] = useState<"assistant" | "hr">(defaultTo);
+  const toHr = to === "hr";
   const formRef = useRef<HTMLFormElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
@@ -38,15 +50,15 @@ export function ChatComposer({
     <div className="space-y-3" lang={lang}>
       {pending && asked && (
         <div className="space-y-2" aria-live="polite">
-          <div className="ml-auto max-w-[85%] rounded-lg bg-sky-700 px-4 py-2 text-sm text-white whitespace-pre-wrap">{asked}</div>
+          <div className={`ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg px-4 py-2 text-sm text-white ${toHr ? "bg-emerald-700" : "bg-sky-700"}`}>{asked}</div>
           <p className="flex items-center gap-2 text-sm text-zinc-500">
             <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-sky-600" />
-            {text.thinking}
+            {toHr ? text.sending : text.thinking}
           </p>
         </div>
       )}
 
-      {showSuggestions && !pending && (
+      {showSuggestions && !pending && !toHr && (
         <div className="space-y-2">
           <p className="text-sm text-zinc-600">{text.suggestionsTitle}</p>
           <div className="flex flex-wrap gap-2">
@@ -75,13 +87,41 @@ export function ChatComposer({
         </p>
       )}
 
+      <div className="flex flex-wrap items-center gap-2 text-sm" role="radiogroup" aria-label={text.sendTo}>
+        <span className="text-zinc-600">{text.sendTo}:</span>
+        {(["assistant", "hr"] as const).map((r) => (
+          <button
+            key={r}
+            type="button"
+            role="radio"
+            aria-checked={to === r}
+            onClick={() => setTo(r)}
+            disabled={pending}
+            data-testid={`send-to-${r}`}
+            className={`rounded-full border px-3 py-1 ${
+              to === r
+                ? r === "hr"
+                  ? "border-emerald-700 bg-emerald-700 text-white"
+                  : "border-sky-700 bg-sky-700 text-white"
+                : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
+            }`}
+          >
+            {r === "hr" ? text.toHr : text.toAssistant}
+          </button>
+        ))}
+        {toHr && <span className="basis-full text-xs text-emerald-800">{text.hrNote}</span>}
+      </div>
+
       <form
         ref={formRef}
         key={state.sent ?? 0}
         action={formAction}
         onSubmit={(e) => setAsked(String(new FormData(e.currentTarget).get("question") ?? "").trim())}
-        className="flex items-end gap-2 rounded-lg border border-zinc-300 bg-white p-2 focus-within:border-sky-600 focus-within:ring-1 focus-within:ring-sky-600"
+        className={`flex items-end gap-2 rounded-lg border bg-white p-2 focus-within:ring-1 ${
+          toHr ? "border-emerald-400 focus-within:border-emerald-600 focus-within:ring-emerald-600" : "border-zinc-300 focus-within:border-sky-600 focus-within:ring-sky-600"
+        }`}
       >
+        <input type="hidden" name="to" value={to} />
         <textarea
           ref={boxRef}
           name="question"
@@ -90,8 +130,8 @@ export function ChatComposer({
           required
           disabled={pending}
           defaultValue={state.error ? state.question : ""}
-          placeholder={text.placeholder}
-          aria-label={text.placeholder}
+          placeholder={toHr ? text.placeholderHr : text.placeholder}
+          aria-label={toHr ? text.placeholderHr : text.placeholder}
           onKeyDown={(e) => {
             // Enter sends; Shift+Enter makes a new line. Not while composing Japanese (IME).
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -104,7 +144,7 @@ export function ChatComposer({
         <button
           type="submit"
           disabled={pending}
-          className="shrink-0 rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-60"
+          className={`shrink-0 rounded-md px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${toHr ? "bg-emerald-700 hover:bg-emerald-800" : "bg-sky-700 hover:bg-sky-800"}`}
         >
           {text.send}
         </button>

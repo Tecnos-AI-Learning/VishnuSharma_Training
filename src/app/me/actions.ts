@@ -13,7 +13,7 @@ import {
   runClaude,
 } from "@/lib/ai/claude-cli";
 import { requireEmployee } from "@/lib/auth";
-import { askAssistant, InvalidQuestionError, MAX_QUESTION_CHARS } from "@/lib/chat";
+import { askAssistant, InvalidQuestionError, MAX_QUESTION_CHARS, sendAnswerToHr, sendToHr } from "@/lib/chat";
 import { getDb } from "@/lib/db";
 import { NotFoundError } from "@/lib/employees";
 import { changeOwnTaskStatus, EMPLOYEE_TASK_STATUSES, setMyLanguage } from "@/lib/portal";
@@ -44,12 +44,13 @@ export async function askAction(conversationId: string | null, prev: ChatFormSta
   if (wait > 0) return { error: t.errRate(Math.ceil(wait / 60000)), question };
 
   let newConversationId: string | null = null;
+  const toHr = formData.get("to") === "hr";
+  const id = conversationId ? z.string().max(64).parse(conversationId) : null;
   try {
-    const result = await askAssistant(getDb(), runClaude, {
-      employeeId: me.employeeId,
-      conversationId: conversationId ? z.string().max(64).parse(conversationId) : null,
-      question,
-    });
+    // To HR: stored and put in the HR inbox; the assistant doesn't see or answer it.
+    const result = toHr
+      ? await sendToHr(getDb(), { employeeId: me.employeeId, conversationId: id, text: question })
+      : await askAssistant(getDb(), runClaude, { employeeId: me.employeeId, conversationId: id, question });
     if (!conversationId) newConversationId = result.conversationId;
   } catch (err) {
     limiter.refund(me.employeeId);
@@ -66,6 +67,13 @@ export async function askAction(conversationId: string | null, prev: ChatFormSta
   if (newConversationId) redirect(`/me/chat/${newConversationId}`);
   refresh();
   return { sent: (prev.sent ?? 0) + 1 };
+}
+
+/** "Not enough? Send this to HR" under an assistant answer. Only the hire's own messages. */
+export async function sendAnswerToHrAction(messageId: string): Promise<void> {
+  const me = await requireEmployee();
+  await sendAnswerToHr(getDb(), { employeeId: me.employeeId, messageId: z.string().min(1).max(64).parse(messageId) });
+  refresh();
 }
 
 export async function changeMyTaskAction(taskId: string, next: string): Promise<void> {

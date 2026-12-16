@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/portal";
 import { portalText } from "@/lib/portal-text";
 import { Markdown } from "@/components/markdown";
 import { ChatComposer } from "@/components/chat-composer";
-import { askAction } from "@/app/me/actions";
+import { askAction, sendAnswerToHrAction } from "@/app/me/actions";
 
 export function ChatView({
   locale,
@@ -15,7 +15,7 @@ export function ChatView({
 }: {
   locale: Locale;
   conversations: { id: string; title: string | null; hrReplied?: boolean }[];
-  current: { id: string; messages: ChatMessage[] } | null;
+  current: { id: string; messages: ChatMessage[]; defaultTo?: "assistant" | "hr" } | null;
 }) {
   const t = portalText(locale);
   const messages = current?.messages ?? [];
@@ -63,13 +63,19 @@ export function ChatView({
         )}
 
         <ol className="space-y-4">
-          {messages.map((m) =>
+          {messages.map((m, i) =>
             m.role === "USER" ? (
-              <li key={m.id} className="flex justify-end">
-                <div className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-sky-700 px-4 py-2 text-sm text-white">
+              <li key={m.id} className="flex flex-col items-end gap-1" data-testid={m.sentToHr ? "message-to-hr" : undefined}>
+                {m.sentToHr && <span className="text-xs font-medium text-emerald-800">{t.toHrTag}</span>}
+                <div className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-4 py-2 text-sm text-white ${m.sentToHr ? "bg-emerald-700" : "bg-sky-700"}`}>
                   <span className="sr-only">{t.you}: </span>
                   {m.content}
                 </div>
+                {m.sentToHr && i === messages.length - 1 && (
+                  <p role="note" className="text-xs text-emerald-800">
+                    {t.sentToHrNote}
+                  </p>
+                )}
               </li>
             ) : m.role === "HR" ? (
               <li key={m.id} className="max-w-[95%] space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4" data-testid="hr-message">
@@ -104,10 +110,16 @@ export function ChatView({
                     </ul>
                   </div>
                 )}
-                {m.escalated && (
+                {m.escalated ? (
                   <p role="note" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     {t.sentToHr}
                   </p>
+                ) : (
+                  <form action={sendAnswerToHrAction.bind(null, m.id)} className="border-t border-zinc-100 pt-2">
+                    <button type="submit" className="text-xs text-zinc-500 underline-offset-2 hover:text-emerald-800 hover:underline">
+                      {t.sendAnswerToHr}
+                    </button>
+                  </form>
                 )}
               </li>
             ),
@@ -115,6 +127,8 @@ export function ChatView({
         </ol>
 
         <ChatComposer
+          key={`${current?.id ?? "new"}:${current?.defaultTo ?? "assistant"}`}
+          defaultTo={current?.defaultTo ?? "assistant"}
           action={askAction.bind(null, current?.id ?? null)}
           maxLength={MAX_QUESTION_CHARS}
           showSuggestions={messages.length === 0}
@@ -127,6 +141,13 @@ export function ChatView({
             disclaimer: t.disclaimer,
             suggestionsTitle: t.suggestionsTitle,
             suggestions: t.suggestions,
+            sendTo: t.sendTo,
+            toAssistant: t.toAssistant,
+            toHr: t.toHr,
+            placeholderHr: t.placeholderHr,
+            hrNote: t.hrNote,
+            sending: t.sending,
+            toHrTag: t.toHrTag,
           }}
         />
       </section>
