@@ -1,28 +1,18 @@
-// Acceptance spec for v1 features. Nothing here is implemented yet, so every case is `todo`.
-// As each feature is built, turn its todos into real tests against the code in src/.
+// Acceptance spec for the v1 features that are NOT built yet (every case is `todo`).
+// As each feature is built, turn its todos into real tests against the code in src/ and delete them here.
+// Built so far: HR employee tracker (tests/db/employees.test.ts, tests/e2e/hr-tracker.e2e.mjs).
 import { describe, it } from "vitest";
 
 describe("Auth & roles", () => {
-  it.todo("HR user can sign in and reach the HR dashboard");
+  it.todo("HR user can sign in and reach the HR pages (replace the body of requireHr() in src/lib/auth.ts)");
   it.todo("Employee user can sign in and reach only their own checklist and chat");
-  it.todo("Employee cannot open /hr routes (redirect or 403)");
+  it.todo("Employee cannot open /hr routes or call HR server actions (redirect or 403)");
   it.todo("Employee cannot read another employee's tasks or conversations");
-});
-
-describe("HR employee tracker", () => {
-  it.todo("creates a hire with name, email, nationality, start date, visa type, prefecture/ward, family status, language");
-  it.todo("rejects a hire with missing or invalid fields (zod)");
-  it.todo("rejects a duplicate email");
-  it.todo("edits and archives a hire; archived hires are hidden by default");
-  it.todo("creating a hire in the app generates their checklist (rules: tests/lib/checklist.test.ts)");
-  it.todo("shows each hire's progress % on the dashboard (calculation: progressPercent)");
-  it.todo("filters hires with overdue tasks (rule: isOverdue, with today in Japan time)");
-  it.todo("exports hires to CSV with correct headers and escaping (commas, quotes, Japanese text)");
 });
 
 describe("Checklist templates & tasks (UI)", () => {
   it.todo("HR can create, edit, reorder and deactivate templates");
-  it.todo("hire can change a task's status (rules: applyStatusChange)");
+  it.todo("hire can change their own task's status (HR already can: changeTaskStatusAction)");
 });
 
 describe("Guides (UI)", () => {

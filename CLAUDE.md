@@ -8,12 +8,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An HR-facing platform for onboarding international employees in Japan. HR tracks each new hire's onboarding checklist, and hires get an AI assistant (Claude) that answers questions about company procedures, Japanese admin procedures (resident registration, My Number, insurance, pension, bank, etc.), workplace culture and daily life, in English or Japanese.
 
-**Current state:** the database (schema, migrations, starter content, demo data) and the checklist rules (`src/lib/checklist.ts`) are built. There is no UI yet: `src/app/` is still the create-next-app starter. The remaining v1 features are `it.todo` entries in `tests/features/feature-spec.test.ts`. That file is the source of truth for what v1 must do: turn its todos into real tests as each feature is built.
+**Current state:** built so far: the database (schema, migrations, starter content, demo data), the checklist rules (`src/lib/checklist.ts`), the Claude CLI wrapper, and the **HR employee tracker** (`/hr/employees`: list with search, status and overdue filters, CSV export, add/edit hire with automatic checklist creation and re-sync, archive, task status buttons).
+
+How the tracker is built:
+- Data logic lives in `src/lib/employees.ts`. Every function takes `db` as a parameter, so `tests/db/employees.test.ts` runs it against a throwaway DB (`tests/helpers/test-db.ts`).
+- Pages and server actions in `src/app/hr/employees/` are thin wrappers around it.
+- **Access:** there is no login yet. `requireHr()` (`src/lib/auth.ts`) is a temporary stand-in that returns the HR user. The app is safe only because `dev`/`start` bind to 127.0.0.1. Every HR server action, route handler and data-reading page must call `await requireHr()` first; `tests/lib/hr-actions-guard.test.ts` fails if one doesn't. The login step replaces the body of `requireHr()`.
+- Pages that read data put the reading component inside `<Suspense>` and call `await connection()` (Cache Components).
+
+The remaining v1 features are `it.todo` entries in `tests/features/feature-spec.test.ts`. That file is the source of truth for what v1 must do: turn its todos into real tests as each feature is built.
 
 ## Commands
 
 ```powershell
-npm run dev          # dev server on http://localhost:3000
+npm run dev          # dev server on http://127.0.0.1:3000 (bound to this PC only; see "Access" below)
+npm run test:e2e     # builds, starts the app on 127.0.0.1:3100 against a copy of dev.db, submits real forms, stops it
 npm run build        # production build (also typechecks)
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
