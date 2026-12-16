@@ -71,6 +71,8 @@ model User {
   locale       Language  @default(en)
   employee     Employee?
   documents    Document[]
+  /// HR replies this user wrote in hires' conversations.
+  messages     Message[]
   sessions     Session[]
   setupTokens  SetupToken[]
   createdAt    DateTime  @default(now())
@@ -257,6 +259,9 @@ model Message {
   content        String
   /// JSON array of citations returned by Claude ({ title, citedText, documentId? articleId? }).
   citations      String?
+  /// For HR replies: the HR user who wrote it.
+  authorId       String?
+  author         User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])

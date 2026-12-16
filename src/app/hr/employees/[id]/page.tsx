@@ -12,15 +12,7 @@ import { EmployeeForm } from "@/components/employee-form";
 import { LANGUAGE_LABEL, ProgressBar, TableSkeleton, TaskStatusBadge } from "@/components/ui";
 import { signInStatus } from "@/lib/sessions";
 import { listEscalations } from "@/lib/chat";
-
-const ESCALATION_LABEL: Record<string, string> = {
-  visa: "Visa / residence",
-  pay: "Pay",
-  harassment: "Harassment",
-  medical: "Health / medical",
-  not_in_sources: "Not in the guides",
-  other: "Other",
-};
+import { ESCALATION_LABEL, formatJst } from "@/lib/inbox";
 import { SignInLinkPanel } from "@/components/sign-in-link";
 import { changeTaskStatusAction, createSignInLinkAction, setEmployeeStatusAction, updateEmployeeAction } from "../actions";
 
@@ -120,8 +112,12 @@ async function EmployeeDetail({
                 <li key={e.id} className="rounded-lg border border-zinc-200 bg-white p-4 text-sm">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">{ESCALATION_LABEL[e.reason] ?? e.reason}</span>
-                    <span className="tabular-nums">{e.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC</span>
+                    <span className="tabular-nums">{formatJst(e.createdAt)}</span>
                     <span>{e.status === "OPEN" ? "Open" : "Closed"}</span>
+                    {e.hrReply && <span className="text-emerald-700">Replied</span>}
+                    <Link href={`/hr/inbox/${e.id}`} className="ml-auto text-sky-800 hover:underline">
+                      {e.status === "OPEN" ? "Reply →" : "Open →"}
+                    </Link>
                   </div>
                   <p className="mt-2 text-zinc-800">{e.summary}</p>
                   {asked && asked !== e.summary && (
@@ -135,7 +131,6 @@ async function EmployeeDetail({
             })}
           </ul>
         )}
-        <p className="text-xs text-zinc-500">Contact the hire directly for now. Replying from here comes with the HR inbox.</p>
       </section>
 
       {signIn && (

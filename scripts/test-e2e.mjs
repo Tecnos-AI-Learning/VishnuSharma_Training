@@ -21,11 +21,13 @@ const removeDb = () => ["", "-journal", "-wal", "-shm"].forEach((s) => rmSync(e2
 removeDb();
 copyFileSync(devDb, e2eDb);
 
-// Start every run signed out with no passwords and no uploaded documents, whatever was done in dev.db.
+// Start every run signed out, with no uploaded documents and no chats or questions for HR,
+// whatever was done in dev.db.
 const sqlite = new Database(e2eDb);
 sqlite.exec(
   'UPDATE "User" SET "passwordHash" = NULL; DELETE FROM "Session"; DELETE FROM "SetupToken"; ' +
-    'DELETE FROM "Chunk" WHERE "documentId" IS NOT NULL; DELETE FROM "Document";',
+    'DELETE FROM "Chunk" WHERE "documentId" IS NOT NULL; DELETE FROM "Document"; ' +
+    'DELETE FROM "Escalation"; DELETE FROM "Message"; DELETE FROM "Conversation";',
 );
 sqlite.close();
 

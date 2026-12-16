@@ -14,7 +14,7 @@ export function ChatView({
   current,
 }: {
   locale: Locale;
-  conversations: { id: string; title: string | null }[];
+  conversations: { id: string; title: string | null; hrReplied?: boolean }[];
   current: { id: string; messages: ChatMessage[] } | null;
 }) {
   const t = portalText(locale);
@@ -42,6 +42,11 @@ export function ChatView({
                   className={`block truncate rounded-md px-2 py-1.5 text-sm ${c.id === current?.id ? "bg-sky-100 font-medium text-sky-900" : "text-zinc-700 hover:bg-zinc-100"}`}
                 >
                   {c.title ?? "…"}
+                  {c.hrReplied && (
+                    <span className="mt-0.5 block text-xs font-medium text-emerald-700" data-testid="hr-replied">
+                      ● {t.hrReplied}
+                    </span>
+                  )}
                 </Link>
               </li>
             ))}
@@ -66,9 +71,17 @@ export function ChatView({
                   {m.content}
                 </div>
               </li>
+            ) : m.role === "HR" ? (
+              <li key={m.id} className="max-w-[95%] space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4" data-testid="hr-message">
+                <p className="text-xs font-medium uppercase tracking-wide text-emerald-800">
+                  {t.hrReply}
+                  {m.authorName ? ` · ${m.authorName}` : ""}
+                </p>
+                <p className="whitespace-pre-wrap text-sm text-zinc-900">{m.content}</p>
+              </li>
             ) : (
               <li key={m.id} className="max-w-[95%] space-y-3 rounded-lg border border-zinc-200 bg-white p-4" data-testid="assistant-message">
-                <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{m.role === "HR" ? "HR" : t.assistant}</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{t.assistant}</p>
                 <Markdown source={m.content} />
                 {m.citations.length > 0 && (
                   <div className="space-y-2 border-t border-zinc-100 pt-3">

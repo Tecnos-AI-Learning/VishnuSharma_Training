@@ -376,6 +376,56 @@ check(html.includes("Conversation not found"), "an unknown conversation shows no
 as("hr");
 html = await text(anaPage);
 check(html.includes("Questions for HR") && html.includes("Visa / residence") && html.includes("Can I change my visa to a different type?"), "HR sees the escalated question on Ana's page");
+
+// ---- HR inbox: HR replies, the hire sees it ----
+check(/data-testid="inbox-count"[^>]*>1</.test(html), "the HR nav shows 1 open question");
+html = await text("/hr/inbox");
+const inboxId = /href="\/hr\/inbox\/([^"?/]+)"/.exec(html)?.[1];
+check(Boolean(inboxId) && html.includes("Ana Souza") && html.includes("Can I change my visa to a different type?"), "the inbox lists Ana's question", inboxId);
+const inboxPath = `/hr/inbox/${inboxId}`;
+html = await text(inboxPath);
+check(html.includes("Assistant&#x27;s summary for HR") || html.includes("Assistant's summary for HR"), "the question page shows the assistant's summary");
+check(/data-testid="hr-transcript"[\s\S]*Can I change my visa[\s\S]*passed your question to HR/.test(html), "it shows the whole conversation");
+const replyOn = async (intent, reply) => {
+  const fields = formInputs(await text(inboxPath), 'data-testid="reply-form"').fields;
+  return get(inboxPath, { method: "POST", body: multipart({ ...fields, reply, intent }) });
+};
+res = await replyOn("send", "   ");
+check(plain(await res.text()).includes("Write a reply first."), "an empty reply is refused");
+const replyFields = formInputs(await text(inboxPath), 'data-testid="reply-form"').fields;
+as("employee");
+html = await text("/hr/inbox");
+check(metaRedirect(html) === "/me", "Ana can't open the inbox", metaRedirect(html));
+res = await get(inboxPath, { method: "POST", body: multipart({ ...replyFields, reply: "Forged reply from Ana", intent: "close" }) });
+as("hr");
+html = await text(inboxPath);
+check(!html.includes("Forged reply from Ana") && html.includes(">Open<"), "Ana posting HR's reply form changes nothing", `HTTP ${res.status}`);
+const HR_REPLY = "Hi Ana, a visa change needs an application at immigration. Let's meet on Monday at 10:00 to go through it.";
+res = await replyOn("send", HR_REPLY);
+check((res.headers.get("location") ?? "").includes("saved=replied"), "HR sends a reply and keeps the question open", res.headers.get("location"));
+html = await text(inboxPath);
+check(html.includes(HR_REPLY) && html.includes(">Open<"), "the reply shows in the conversation; still open");
+as("employee");
+html = await text(visaChat);
+check(/data-testid="hr-message"[\s\S]*Reply from HR · [^<]+<[\s\S]*Monday at 10:00/.test(html), "Ana sees HR's reply in her chat, with the HR person's name");
+check(/data-testid="hr-replied"/.test(html), "the chat sidebar flags the conversation HR replied to");
+html = await text("/me");
+check(/data-testid="hr-replies"[\s\S]*HR has replied to your question/.test(html) && html.includes(`href="${visaChat}"`), "Ana's home page tells her HR replied and links to it");
+as("hr");
+res = await replyOn("close", "Also: bring your residence card.");
+check((res.headers.get("location") ?? "").includes("saved=replied-closed"), "Send and close works", res.headers.get("location"));
+html = await text("/hr/inbox");
+check(!html.includes(inboxPath) && html.includes("No open questions") && !/data-testid="inbox-count"/.test(html), "the closed question leaves the Open list and the nav count");
+html = await text("/hr/inbox?status=CLOSED");
+check(html.includes(inboxPath) && html.includes("Replied"), "it's under Closed, marked Replied");
+res = await clickForm(inboxPath, ">Reopen<");
+html = await text("/hr/inbox");
+check(html.includes(inboxPath), "Reopen puts it back in the Open list");
+res = await clickForm(inboxPath, ">Close without replying<");
+html = await text("/hr/inbox?status=CLOSED");
+check(html.includes(inboxPath), "Close without replying closes it");
+html = await text("/hr/inbox/not-a-real-question");
+check(html.includes("Question not found"), "an unknown question shows not found");
 as("employee");
 
 // ---- Company documents (HR uploads; the assistant quotes them) ----

@@ -27,9 +27,16 @@ The **assistant chat** (`/me/chat`, `src/lib/chat.ts`) works like this:
 - Search is per language: a document only matches questions in its own language. Cross-language search is a todo in the feature spec.
 - `next.config.ts` raises the server-action body limit and the proxy's `proxyClientMaxBodySize` to 11 MB, and keeps pdf-parse and mammoth out of the bundle (`serverExternalPackages`).
 
+**HR inbox** (`/hr/inbox`, `src/lib/inbox.ts`):
+- Lists escalations from all hires: Open (oldest first), Closed or All. The HR nav shows the open count.
+- The detail page shows Claude's summary and the whole conversation. HR replies with "Send and close" or "Send and keep open", or closes and reopens without replying.
+- A reply is a `Message` with role `HR` and `authorId` (the HR user), added to the hire's conversation; the escalation's `hrReply` holds the latest one.
+- The hire sees replies in the chat with the HR person's name. The chat sidebar and `/me` flag conversations whose latest message is from HR (no read tracking).
+- HR replies go into the conversation history sent to Claude, labelled "HR (a person)", and the system prompt tells Claude not to contradict them.
+- The hire's page in the HR tracker links each of their questions to the inbox.
+
 Other chat rules:
 - Escalations get the same timestamp as their answer, which is how the chat places the "passed to HR" note.
-- HR sees escalations on the hire's page. There's no HR reply yet; that comes with the inbox.
 - Each hire can ask 30 questions an hour (in memory).
 - Failures save nothing and show the hire a plain message; the details go to the server log.
 - The e2e run points `CLAUDE_BIN` at `tests/helpers/fake-claude.mjs` (scenario `assistant`). `npm run test:live` exercises the real chat (`tests/setup/chat-live.test.ts`).

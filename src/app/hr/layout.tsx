@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { InboxLink, InboxLinkPlain } from "@/components/inbox-link";
 import { UserMenu } from "@/components/user-menu";
 
 export default function HrLayout({ children }: LayoutProps<"/hr">) {
@@ -20,6 +21,9 @@ export default function HrLayout({ children }: LayoutProps<"/hr">) {
             <Link href="/hr/documents" className="text-zinc-700 hover:text-sky-800">
               Documents
             </Link>
+            <Suspense fallback={<InboxLinkPlain />}>
+              <InboxLink />
+            </Suspense>
           </nav>
           <div className="ml-auto">
             <Suspense fallback={null}>

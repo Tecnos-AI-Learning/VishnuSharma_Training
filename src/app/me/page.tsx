@@ -4,6 +4,7 @@ import type { TaskStatus } from "@/generated/prisma/enums";
 import { requireEmployee } from "@/lib/auth";
 import { isOverdue, progressPercent } from "@/lib/checklist";
 import { formatDateOnly, todayInJapan } from "@/lib/dates";
+import { listConversations } from "@/lib/chat";
 import { getDb } from "@/lib/db";
 import { getMyChecklist, pick, type EmployeeTaskStatus } from "@/lib/portal";
 import { portalText } from "@/lib/portal-text";
@@ -47,9 +48,24 @@ async function MyChecklist() {
   const counted = tasks.filter((x) => x.status !== "SKIPPED");
   const done = counted.filter((x) => x.status === "DONE").length;
   const overdue = tasks.filter((x) => isOverdue(x, today)).length;
+  const replied = (await listConversations(getDb(), me.employeeId)).filter((c) => c.hrReplied);
 
   return (
     <div className="space-y-6" lang={me.locale}>
+      {replied.length > 0 && (
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm" data-testid="hr-replies">
+          <p className="font-medium text-emerald-900">{t.hrRepliedNotice}</p>
+          <ul className="mt-2 space-y-1">
+            {replied.map((c) => (
+              <li key={c.id}>
+                <Link href={`/me/chat/${c.id}`} className="text-sky-800 hover:underline">
+                  {c.title ?? "…"} →
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div>
         <h1 className="text-2xl font-semibold">{t.checklistTitle}</h1>
         <p className="mt-1 text-sm text-zinc-600">{t.checklistIntro}</p>

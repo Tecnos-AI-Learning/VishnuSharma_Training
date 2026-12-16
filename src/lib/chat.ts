@@ -76,8 +76,7 @@ export async function askAssistant(
   const history: HistoryMessage[] = (conversation?.messages ?? [])
     .slice()
     .reverse()
-    .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
-    .map((m) => ({ role: m.role === "USER" ? "employee" : "assistant", text: m.content }));
+    .map((m) => ({ role: m.role === "USER" ? "employee" : m.role === "HR" ? "hr" : "assistant", text: m.content }));
 
   // Search with the question plus the previous question, so follow-ups ("what do I bring?") still find the topic.
   const previousQuestion = [...history].reverse().find((m) => m.role === "employee")?.text ?? "";
@@ -162,13 +161,15 @@ export async function askAssistant(
   return { conversationId, answer: answer.answer, citations, escalated: escalate ? { reason: escalate.reason } : null };
 }
 
+/** The hire's conversations, newest first. `hrReplied`: the latest message is a reply from HR. */
 export async function listConversations(db: PrismaClient, employeeId: string) {
-  return db.conversation.findMany({
+  const rows = await db.conversation.findMany({
     where: { employeeId },
-    select: { id: true, title: true, updatedAt: true },
+    select: { id: true, title: true, updatedAt: true, messages: { orderBy: { createdAt: "desc" }, take: 1, select: { role: true } } },
     orderBy: { updatedAt: "desc" },
     take: 50,
   });
+  return rows.map(({ messages, ...c }) => ({ ...c, hrReplied: messages[0]?.role === "HR" }));
 }
 
 export interface ChatMessage {
@@ -179,6 +180,8 @@ export interface ChatMessage {
   createdAt: Date;
   /** True for an assistant answer that passed the question to HR. */
   escalated: boolean;
+  /** For HR replies: the HR person's name. */
+  authorName: string | null;
 }
 
 /** A hire's own conversation with its messages and escalations, or null (also for someone else's). */
@@ -186,7 +189,7 @@ export async function getConversation(db: PrismaClient, employeeId: string, conv
   const c = await db.conversation.findUnique({
     where: { id: conversationId },
     include: {
-      messages: { orderBy: { createdAt: "asc" } },
+      messages: { orderBy: { createdAt: "asc" }, include: { author: { select: { name: true } } } },
       escalations: { select: { id: true, reason: true, status: true, createdAt: true } },
     },
   });
@@ -199,6 +202,7 @@ export async function getConversation(db: PrismaClient, employeeId: string, conv
     citations: parseCitations(m.citations),
     createdAt: m.createdAt,
     escalated: m.role === "ASSISTANT" && escalatedAt.has(m.createdAt.getTime()),
+    authorName: m.role === "HR" ? (m.author?.name ?? null) : null,
   }));
   return { id: c.id, title: c.title, messages, escalations: c.escalations };
 }
