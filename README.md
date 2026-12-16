@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Onboarding Assistant
 
-## Getting Started
+An HR platform for onboarding international employees in Japan.
 
-First, run the development server:
+- **HR** tracks each new hire's onboarding checklist, manages checklist templates, uploads company documents, and answers the questions hires send them.
+- **Hires** see their own checklist and step-by-step guides to Japanese admin procedures (resident registration, My Number, health insurance, pension, bank account and more), in English or Japanese. They can also ask an AI assistant that answers from those guides and the company's documents, quoting its sources, or write to their HR contact directly.
+
+The app runs locally on one PC (bound to `127.0.0.1`). The AI runs through the locally installed, logged-in [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI (`claude -p`). No API key is used.
+
+## Features
+
+| For HR | For hires |
+| --- | --- |
+| Employee tracker: search, filters, overdue tasks, CSV export | Own onboarding checklist with deadlines |
+| Checklist templates (generated into each hire's checklist) | Guides in English and Japanese |
+| Company documents: PDF, Word, Markdown or text; the assistant quotes them | Assistant chat with quoted sources |
+| "Questions for you": each HR user sees only the questions sent to them; reply, close or forward | Write to any HR person; replies appear in the chat |
+| HR team: add colleagues, one-time sign-in links | One-time sign-in link, own password |
+
+## Requirements
+
+- Node.js 20.15 or newer
+- [Claude Code](https://docs.claude.com/en/docs/claude-code), installed and logged in on the same PC (`claude` on PATH), for the assistant chat. Everything else works without it.
+
+## Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install                         # also generates the Prisma client
+cp .env.example .env                # Windows: copy .env.example .env
+npm run db:reset                    # creates prisma/dev.db with starter guides, templates and two fictional demo hires
+npm run auth:link -- hr@example.com # prints a one-time link to set the demo HR account's password
+npm run dev                         # http://127.0.0.1:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open the printed link, choose a password, and you're signed in as HR. To let a hire sign in, open their page in the tracker and create a sign-in link. To add HR colleagues, use the **HR team** page.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Commands
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run dev         # development server on http://127.0.0.1:3000
+npm run build       # production build (also typechecks)
+npm run typecheck   # tsc --noEmit
+npm run lint        # eslint
+npm test            # unit and database tests (vitest); live Claude tests are skipped
+npm run test:e2e    # builds, runs the app on 127.0.0.1:3100 against a copy of dev.db, and drives the real pages
+npm run test:live   # tests against the real logged-in claude CLI (uses Claude usage)
 
-## Learn More
+npm run db:migrate  # after editing prisma/schema.prisma
+npm run db:seed     # load starter content and demo data (safe to re-run)
+npm run db:reset    # wipe prisma/dev.db, re-apply migrations and re-seed (deletes all data)
+npm run db:studio   # browse the database
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Stack
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Next.js 16 (App Router), TypeScript, Prisma 7 with SQLite, zod, Tailwind CSS, vitest. Document text is extracted locally with pdf-parse and mammoth.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+[`CLAUDE.md`](CLAUDE.md) describes the architecture, data model and conventions in detail.
 
-## Deploy on Vercel
+## Notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **The starter guides need review.** The 18 guides in `prisma/seed-data/` are general information about Japanese procedures. HR or legal should check them before real hires rely on them; rules and offices differ by municipality and change over time.
+- **Demo data is fictional.** The demo hires and `hr@example.com` exist only for trying the app.
+- **Local only.** The app has no HTTPS and is bound to this PC. Hosting it for other people needs HTTPS, `SESSION_COOKIE_SECURE=1`, and a way to run the assistant that fits your organisation's rules.
+- **Uploaded documents** are quoted to hires, so don't upload anything every hire shouldn't read.

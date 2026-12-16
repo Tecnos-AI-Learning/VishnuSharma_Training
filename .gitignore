@@ -48,6 +48,11 @@ next-env.d.ts
 # local SQLite databases
 prisma/*.db
 prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
 
 # generated Prisma client
 /src/generated/
+
+# local editor / Claude Code settings
+.claude/settings.local.json
