@@ -4,6 +4,7 @@ import { requireEmployee } from "@/lib/auth";
 import { portalText } from "@/lib/portal-text";
 import { setMyLanguageAction } from "./actions";
 import { signOutAction } from "@/app/(auth)/actions";
+import { ProfileMenu } from "@/components/profile-menu";
 
 export default function PortalLayout({ children }: LayoutProps<"/me">) {
   return (
@@ -48,12 +49,14 @@ async function PortalHeader() {
             </form>
           ))}
         </div>
-        <span className="text-zinc-600">{me.name}</span>
-        <form action={signOutAction}>
-          <button type="submit" className="rounded-md border border-zinc-300 bg-white px-3 py-1 text-sm hover:bg-zinc-50">
-            {t.signOut}
-          </button>
-        </form>
+        <ProfileMenu
+          name={me.name}
+          email={me.email}
+          roleLabel={t.roleEmployee}
+          menuLabel={t.profile}
+          signOutLabel={t.signOut}
+          signOut={signOutAction}
+        />
       </div>
     </div>
   );

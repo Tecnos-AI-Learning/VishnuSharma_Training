@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Markdown, parseMarkdown } from "@/components/markdown";
 import { SignInLimiter } from "@/lib/rate-limit";
+import { initials } from "@/components/profile-menu";
 import { articles } from "../../prisma/seed-data/articles";
 
 const html = (source: string) => renderToStaticMarkup(createElement(Markdown, { source }));
@@ -50,6 +51,16 @@ describe("Markdown", () => {
         );
       }
     }
+  });
+});
+
+describe("profile menu initials", () => {
+  it("uses the first and last name's first letters", () => {
+    expect(initials("Ana Souza")).toBe("AS");
+    expect(initials("  maria  de la  cruz ")).toBe("MC");
+    expect(initials("Minh")).toBe("M");
+    expect(initials("鈴木 花子")).toBe("鈴花");
+    expect(initials("")).toBe("?");
   });
 });
 

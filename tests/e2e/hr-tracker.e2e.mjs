@@ -101,6 +101,10 @@ check(res.headers.get("location")?.endsWith("/hr/employees"), "a ?next= pointing
 // 2. List shows the demo hires.
 html = await text("/hr/employees");
 check(html.includes("Ana Souza") && html.includes("Minh Tran"), "list shows both demo hires");
+check(
+  /data-testid="profile-menu"/.test(html) && /data-testid="profile-email"[^>]*>hr@example\.com</.test(html) && html.includes("Demo HR Admin"),
+  "header profile menu shows HR's name and email",
+);
 check(html.includes("Export CSV") && html.includes("Add new hire"), "list has export and add buttons");
 
 // 3. Search and filters.
@@ -297,6 +301,7 @@ html = await text("/me");
 check(html.includes("My onboarding checklist") && html.includes("Register your address at the ward office"), "Ana sees her own checklist");
 check(!html.includes("Minh Tran") && !html.includes("Bring your family"), "Ana sees none of Minh's details or family tasks");
 check(html.includes('href="/me/guides/resident-registration"'), "tasks link to their guide");
+check(/data-testid="profile-email"[^>]*>ana\.souza@example\.com</.test(html) && html.includes("New hire"), "Ana's profile menu shows her email and role");
 
 // 20. Ana can't reach HR pages or HR data.
 html = await text("/hr/employees");
