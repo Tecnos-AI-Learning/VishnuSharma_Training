@@ -17,6 +17,14 @@ try {
   gitVersion = null;
 }
 
+// Claude Code is needed for the AI features but optional for the rest of the suite.
+let claudeVersion: string | null = null;
+try {
+  claudeVersion = execFileSync(process.env.CLAUDE_BIN || "claude", ["--version"], { encoding: "utf8", timeout: 30_000 });
+} catch {
+  claudeVersion = null;
+}
+
 describe("runtime", () => {
   it("runs on Node.js 20.15 or newer (needed for zlib.crc32 and import.meta.dirname)", () => {
     const [major, minor] = process.versions.node.split(".").map(Number);
@@ -55,12 +63,12 @@ describe("declared dependencies are installed", () => {
 });
 
 describe("libraries load and behave", () => {
-  it("Anthropic SDK constructs a client without network access", async () => {
-    const { default: Anthropic } = await import("@anthropic-ai/sdk");
-    const client = new Anthropic({ apiKey: "test-key-not-used" });
-    expect(typeof client.messages.create).toBe("function");
-    expect(typeof client.messages.stream).toBe("function");
-    expect(typeof client.beta.messages.create).toBe("function");
+  it("does not depend on the Anthropic SDK (AI goes through the Claude Code CLI)", () => {
+    expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })).not.toContain("@anthropic-ai/sdk");
+  });
+
+  it.skipIf(!claudeVersion)("Claude Code CLI is installed", () => {
+    expect(claudeVersion).toMatch(/\d+\.\d+\.\d+/);
   });
 
   it("zod validates a new-hire payload shape", async () => {

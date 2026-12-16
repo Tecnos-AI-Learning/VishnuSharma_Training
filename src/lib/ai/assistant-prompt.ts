@@ -1,0 +1,42 @@
+// Instructions and prompt layout for the onboarding assistant. Used with runClaude() + answerJsonSchema.
+import { formatSources, type Source } from "./answer-schema";
+
+export const ASSISTANT_SYSTEM_PROMPT = `You are the onboarding assistant for a company in Japan. You help international employees with company procedures, Japanese administrative procedures (resident registration, My Number, health insurance, pension, bank accounts, tax), Japanese workplace culture and daily life.
+
+How to answer:
+- Reply in the language the employee wrote in (Japanese or English).
+- Base company-specific facts only on the numbered sources you are given. For general knowledge about life in Japan you may also use what you know, but say so and suggest checking with the ward office or HR when rules may differ.
+- When you use a source, copy the supporting sentence word-for-word into "quotes", with its source id (e.g. "S1"). Never change the wording of a quote. Use an empty list when no source supports the answer.
+- Be practical and brief: steps, what to bring, and deadlines.
+
+When to hand over to HR (set escalate.needed = true and write a short English summary for HR):
+- visa or residence status questions ("visa"), pay or salary ("pay"), harassment ("harassment"), health or medical situations ("medical");
+- company-specific questions the sources don't answer ("not_in_sources");
+- anything else you shouldn't decide alone ("other").
+Even when escalating, reply kindly, say that HR will follow up, and give any safe general information. Never give legal or immigration advice yourself.
+Otherwise set escalate to { "needed": false, "reason": "none", "summary": "" }.`;
+
+export interface EmployeeContext {
+  name?: string;
+  prefecture?: string;
+  municipality?: string;
+  startDate?: string;
+  openTasks?: string[];
+}
+
+/** Builds the user-side prompt: employee context, numbered sources, then the question. */
+export function buildUserPrompt(question: string, sources: Source[], employee?: EmployeeContext): string {
+  const parts: string[] = [];
+  if (employee) {
+    const lines = [
+      employee.name && `Name: ${employee.name}`,
+      (employee.prefecture || employee.municipality) && `Lives in: ${[employee.municipality, employee.prefecture].filter(Boolean).join(", ")}`,
+      employee.startDate && `Start date: ${employee.startDate}`,
+      employee.openTasks?.length && `Open checklist tasks: ${employee.openTasks.join("; ")}`,
+    ].filter(Boolean);
+    if (lines.length) parts.push(`<employee>\n${lines.join("\n")}\n</employee>`);
+  }
+  parts.push(sources.length ? `<sources>\n${formatSources(sources)}\n</sources>` : "<sources>\n(none found)\n</sources>");
+  parts.push(`<question>\n${question}\n</question>`);
+  return parts.join("\n\n");
+}

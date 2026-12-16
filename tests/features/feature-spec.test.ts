@@ -43,20 +43,18 @@ describe("Document upload & retrieval", () => {
   it.todo("deleting a document removes its chunks from search");
 });
 
-describe("AI chat", () => {
-  it.todo("streams the answer to the client");
-  it.todo("sends retrieved chunks as document blocks with citations enabled");
-  it.todo("returns citations that point to the source document and quote");
-  it.todo("includes the hire's profile and open checklist tasks in the system prompt");
-  it.todo("replies in Japanese when the hire writes in Japanese");
+describe("AI chat (via runClaude + answerJsonSchema; CLI wrapper covered by tests/lib/claude-cli.test.ts)", () => {
+  it.todo("shows a 'thinking…' state while waiting, then the answer (no token streaming in v1)");
+  it.todo("puts retrieved chunks in the prompt as [S1]..[Sn] sources via buildUserPrompt");
+  it.todo("shows only quotes that pass verifyQuotes, linked to their document or article");
+  it.todo("includes the hire's location, start date and open checklist tasks in the prompt");
   it.todo("says it doesn't know instead of inventing an answer when no source matches");
-  it.todo("handles a refusal stop_reason without crashing");
-  it.todo("handles API errors (rate limit, network) with a friendly message");
-  it.todo("saves every conversation turn");
+  it.todo("shows a friendly message for each ClaudeError (not installed, not logged in, usage limit, timeout, bad output)");
+  it.todo("saves every conversation turn, with verified citations as JSON");
 });
 
 describe("Escalation to HR", () => {
-  it.todo("visa, salary, harassment and medical questions trigger escalate_to_hr");
+  it.todo("an answer with escalate.needed (visa, pay, harassment, medical, not_in_sources) creates an Escalation");
   it.todo("an escalation creates a ticket in the HR inbox with reason and summary");
   it.todo("HR reply appears in the hire's chat");
   it.todo("HR can close a ticket");

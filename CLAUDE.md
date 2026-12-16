@@ -18,7 +18,7 @@ npm run build        # production build (also typechecks)
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
 npm test             # vitest run: all tests; live Claude tests are skipped
-npm run test:live    # live Claude API tests only (needs ANTHROPIC_API_KEY; costs money)
+npm run test:live    # live tests against the real logged-in `claude` CLI (uses the Team account's Claude usage)
 
 npx vitest run tests/setup/document-parsing.test.ts   # one file
 npx vitest run -t "keeps Japanese text intact"        # one test by name
@@ -48,7 +48,8 @@ Windows / PowerShell environment. Node and Git were installed via winget, so a s
 
 ## Tests
 
-- `tests/setup/`: environment and library checks that run now. `claude-live.test.ts` is gated by `RUN_LIVE_CLAUDE=1`, which `scripts/test-live.mjs` sets cross-platform. Without credentials these tests fail with `CredentialsError` before any API call.
+- `tests/setup/`: environment and library checks. `claude-cli-live.test.ts` is gated by `RUN_LIVE_CLAUDE=1`, which `scripts/test-live.mjs` sets cross-platform.
+- `tests/lib/claude-cli.test.ts` never runs the real CLI: it points `CLAUDE_BIN` at `tests/helpers/fake-claude.mjs`, which records argv/stdin/env and plays a scenario chosen by `FAKE_CLAUDE_SCENARIO`. Add a scenario there for any new CLI behaviour.
 - `tests/helpers/fixtures.ts`: `makePdf()` / `makeDocx()` build real PDF/DOCX buffers in memory (a hand-written STORE-only zip), so no binary fixtures are committed.
 - `tests/lib/`: unit tests for the pure logic in `src/lib/`.
 - `tests/db/seed.test.ts`: runs `prisma migrate deploy` plus the real seed against a throwaway `prisma/test-<pid>.db`, then checks content rules. For example, every `ADMIN_PROCEDURE` article needs `## Steps` / `## What to bring` / `## Useful Japanese` in English and `## 手順` / `## 必要なもの` in Japanese. New DB-backed tests should follow this pattern, not touch `dev.db`.
@@ -71,6 +72,12 @@ Decisions already made; follow them unless the user changes them:
 - **Two roles:** `HR` (tracker, checklist templates, knowledge base, escalation inbox, analytics) and `EMPLOYEE` (own checklist, guides, chat). Route groups `src/app/(hr)/` and `src/app/(employee)/`.
 - **Checklist generation:** when a hire is created, tasks are created from `ChecklistTemplate`s with due date = start date + offset in days. Templates can be conditional (e.g. dependents). Tasks are copied, so editing a template doesn't change existing hires' tasks.
 - **Knowledge:** curated Japan articles (seeded, EN/JA) plus HR-uploaded PDF/DOCX/MD documents. These are chunked and indexed with **SQLite FTS5** keyword search. No embeddings in v1.
-- **AI chat is a single-call workflow, not an agent:** for each turn, retrieve the top-k chunks, then make one streaming Messages API call with chunks as `document` blocks with `citations: {enabled: true}`. The system prompt includes the hire's profile and open tasks. A single custom tool, `escalate_to_hr(reason, summary)` (`strict: true`, `tool_choice: auto`), creates an HR inbox ticket for visa, pay, harassment or medical questions.
-- **Claude API conventions:** model `claude-opus-5-5`; `thinking` adaptive or omitted (`disabled` and `budget_tokens` return a 400 on this model); set `output_config.effort` explicitly (its default is `medium`); forced `tool_choice` `any`/`tool` returns a 400; no assistant prefill; check `stop_reason` (including `"refusal"`) before reading content; use SDK types (`Anthropic.Messages.*`) instead of redefining them.
+- **AI runs through the Claude Code CLI, never the Anthropic API.** This is an organisation rule: no `@anthropic-ai/sdk`, no `ANTHROPIC_API_KEY`, no Console account. The app is local-only and uses the machine's logged-in `claude` (claude.ai Team account). Every AI call goes through `runClaude()` in `src/lib/ai/claude-cli.ts`, which:
+  - runs `claude -p --output-format json --tools "" --safe-mode --no-session-persistence` with `--system-prompt`, optional `--json-schema`, model and effort;
+  - sends the prompt on **stdin** (it's too long for Windows command lines);
+  - runs from an empty temp dir and strips `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_PROFILE` from the child's env;
+  - limits concurrency, times calls out, and throws typed `ClaudeError` subclasses.
+
+  Keep tools off: chat text comes from employees and must never be able to run commands or read files. `--bare` can't be used, because it ignores the OAuth login. When testing `claude` flags by hand, use Node rather than PowerShell 5.1, which strips the inner quotes from JSON arguments.
+- **Chat is one CLI call per turn, not an agent:** retrieve the top-k chunks, build the prompt with `buildUserPrompt()` (`src/lib/ai/assistant-prompt.ts`, with sources numbered `[S1]..[Sn]`), and call with `answerJsonSchema`. Validate the result with `parseAnswer()` (zod), and show only quotes that pass `verifyQuotes()`; the CLI has no citations API, so this check is what keeps citations honest. `escalate.needed` in the answer creates an HR Escalation. There's no token streaming in v1.
 - Build order: Prisma schema + seed → HR tracker & templates → employee checklist → KB + uploads/FTS → chat + citations + escalation → HR inbox & analytics → EN/JA localisation.
