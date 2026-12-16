@@ -5,6 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import Database from "better-sqlite3";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = 3100;
@@ -19,6 +20,24 @@ if (!existsSync(devDb)) {
 const removeDb = () => ["", "-journal", "-wal", "-shm"].forEach((s) => rmSync(e2eDb + s, { force: true }));
 removeDb();
 copyFileSync(devDb, e2eDb);
+
+// Start every run signed out with no passwords, whatever was done in dev.db.
+const sqlite = new Database(e2eDb);
+sqlite.exec('UPDATE "User" SET "passwordHash" = NULL; DELETE FROM "Session"; DELETE FROM "SetupToken";');
+sqlite.close();
+
+// The HR sign-in link, made the same way a person would: `npm run auth:link -- hr@example.com`.
+const linkRun = spawnSync(process.execPath, [path.join(root, "node_modules/tsx/dist/cli.mjs"), "scripts/auth-link.ts", "hr@example.com"], {
+  cwd: root,
+  env: { ...process.env, DATABASE_URL: "file:./prisma/e2e.db", APP_URL: BASE },
+  encoding: "utf8",
+});
+const hrLink = linkRun.stdout.match(/https?:\/\/\S+\/welcome\/\S+/)?.[0];
+if (!hrLink) {
+  console.error(`Could not create the HR sign-in link:\n${linkRun.stdout}\n${linkRun.stderr}`);
+  removeDb();
+  process.exit(1);
+}
 
 const server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(PORT)], {
   cwd: root,
@@ -48,11 +67,16 @@ try {
       await new Promise((r) => setTimeout(r, 300));
     }
   }
-  const run = spawnSync(process.execPath, [path.join(root, "tests/e2e/hr-tracker.e2e.mjs")], {
-    stdio: "inherit",
-    env: { ...process.env, BASE },
+  // Not spawnSync: blocking here would stop us reading the server's output, its pipe would fill up,
+  // and the server would freeze mid-request.
+  code = await new Promise((resolve) => {
+    const run = spawn(process.execPath, [path.join(root, "tests/e2e/hr-tracker.e2e.mjs")], {
+      stdio: "inherit",
+      env: { ...process.env, BASE, E2E_HR_LINK: hrLink },
+    });
+    run.on("close", (status) => resolve(status ?? 1));
   });
-  code = run.status ?? 1;
+  if (code !== 0 && process.env.E2E_DEBUG) console.error(`--- server log ---\n${serverLog.slice(-4000)}`);
 } catch (err) {
   console.error(err instanceof Error ? err.message : err);
 } finally {

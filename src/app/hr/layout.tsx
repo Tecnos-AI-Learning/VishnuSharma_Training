@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { UserMenu } from "@/components/user-menu";
 
 export default function HrLayout({ children }: LayoutProps<"/hr">) {
   return (
@@ -16,6 +18,11 @@ export default function HrLayout({ children }: LayoutProps<"/hr">) {
               Checklist templates
             </Link>
           </nav>
+          <div className="ml-auto">
+            <Suspense fallback={null}>
+              <UserMenu role="HR" />
+            </Suspense>
+          </div>
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">{children}</main>

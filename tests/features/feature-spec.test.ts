@@ -1,26 +1,15 @@
 // Acceptance spec for the v1 features that are NOT built yet (every case is `todo`).
 // As each feature is built, turn its todos into real tests against the code in src/ and delete them here.
-// Built so far: HR employee tracker and checklist templates (tests/db/employees.test.ts,
-// tests/db/templates.test.ts, tests/e2e/hr-tracker.e2e.mjs).
+// Built so far: HR employee tracker, checklist templates, sign-in, and the employee portal (own
+// checklist, guides in EN/JA). Tests: tests/db/*.test.ts, tests/lib/access-guard.test.ts,
+// tests/e2e/hr-tracker.e2e.mjs.
 import { describe, it } from "vitest";
 
-describe("Auth & roles", () => {
-  it.todo("HR user can sign in and reach the HR pages (replace the body of requireHr() in src/lib/auth.ts)");
-  it.todo("Employee user can sign in and reach only their own checklist and chat");
-  it.todo("Employee cannot open /hr routes or call HR server actions (redirect or 403)");
-  it.todo("Employee cannot read another employee's tasks or conversations");
+describe("Auth & roles (remaining)", () => {
+  it.todo("Employee cannot read another employee's conversations (when chat exists)");
 });
 
-describe("Checklist tasks (employee UI)", () => {
-  // HR template management is built: tests/db/templates.test.ts and the e2e checks.
-  it.todo("hire can change their own task's status (HR already can: changeTaskStatusAction)");
-});
-
-describe("Guides (UI)", () => {
-  // Content is covered by tests/db/seed.test.ts.
-  it.todo("hire can browse procedure, culture and daily-life articles in their language");
-  it.todo("a task shows a link to its guide article");
-  it.todo("unreviewed articles show a 'not yet checked by HR' notice");
+describe("Guides (remaining)", () => {
   it.todo("HR can edit an article and mark it reviewed");
   it.todo("articles are searchable by keyword");
 });

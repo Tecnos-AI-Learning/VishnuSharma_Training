@@ -10,7 +10,9 @@ import { getDb } from "@/lib/db";
 import { getEmployeeDetail } from "@/lib/employees";
 import { EmployeeForm } from "@/components/employee-form";
 import { LANGUAGE_LABEL, ProgressBar, TableSkeleton, TaskStatusBadge } from "@/components/ui";
-import { changeTaskStatusAction, setEmployeeStatusAction, updateEmployeeAction } from "../actions";
+import { signInStatus } from "@/lib/sessions";
+import { SignInLinkPanel } from "@/components/sign-in-link";
+import { changeTaskStatusAction, createSignInLinkAction, setEmployeeStatusAction, updateEmployeeAction } from "../actions";
 
 export default function EmployeePage({ params, searchParams }: PageProps<"/hr/employees/[id]">) {
   return (
@@ -57,6 +59,7 @@ async function EmployeeDetail({
   const today = todayInJapan();
   const archived = employee.status === "ARCHIVED";
   const overdueCount = employee.tasks.filter((t) => isOverdue(t, today)).length;
+  const signIn = employee.userId ? await signInStatus(getDb(), employee.userId) : null;
 
   return (
     <div className="space-y-8">
@@ -87,6 +90,20 @@ async function EmployeeDetail({
           </button>
         </form>
       </div>
+
+      {signIn && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">Sign-in</h2>
+          <div className="max-w-3xl rounded-lg border border-zinc-200 bg-white p-4">
+            <SignInLinkPanel
+              action={createSignInLinkAction.bind(null, employee.id)}
+              hasPassword={signIn.hasPassword}
+              pendingLinkExpiresAt={signIn.pendingLinkExpiresAt?.toISOString() ?? null}
+              disabled={archived}
+            />
+          </div>
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Checklist</h2>

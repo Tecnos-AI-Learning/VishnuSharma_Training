@@ -6,13 +6,39 @@ const check = (ok, label, extra = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${label}${extra ? `  (${extra})` : ""}`);
   if (!ok) failures++;
 };
-const get = (path, opts = {}) => fetch(BASE + path, { redirect: "manual", ...opts, headers: { ...(opts.method === "POST" ? { Origin: BASE } : {}), ...(opts.headers ?? {}) } });
+// One cookie jar per person; `as(jar)` switches who the following requests come from.
+const jars = { hr: new Map(), employee: new Map(), anonymous: new Map() };
+let jar = jars.anonymous;
+const as = (name) => (jar = jars[name]);
+async function get(path, opts = {}) {
+  const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  const res = await fetch(BASE + path, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(20_000),
+    ...opts,
+    headers: { ...(opts.method === "POST" ? { Origin: BASE } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(opts.headers ?? {}) },
+  });
+  for (const c of res.headers.getSetCookie()) {
+    const [pair, ...attrs] = c.split(";");
+    const [k, ...v] = pair.split("=");
+    const value = v.join("=");
+    const expired = attrs.some((a) => /max-age=0\b/i.test(a.trim()) || (/^expires=/i.test(a.trim()) && new Date(a.trim().slice(8)) < new Date()));
+    if (process.env.E2E_DEBUG) console.log(`  [cookie] ${opts.method ?? "GET"} ${path} → ${c.slice(0, 60)}`);
+    if (!value || expired) jar.delete(k.trim());
+    else jar.set(k.trim(), value);
+  }
+  return res;
+}
 const plain = (html) => html.replace(/<!-- -->/g, "");
+/** A redirect made while the page was already streaming (inside Suspense) shows up as a meta refresh. */
+const metaRedirect = (html) => /<meta[^>]+http-equiv="refresh"[^>]+url=([^"]+)"/.exec(html)?.[1];
 const text = async (path) => plain(await (await get(path)).text());
 
 /** Collects the named inputs of the Nth <form> in the HTML (hidden action fields included). */
-function formInputs(html, index = 0) {
+function formInputs(html, which = 0) {
   const forms = [...html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/g)];
+  // `which` is a form index, or text that only the wanted form contains (pages also have a Sign out form).
+  const index = typeof which === "string" ? forms.findIndex((f) => f[0].includes(which)) : which;
   const body = forms[index]?.[1] ?? "";
   const fields = {};
   for (const m of body.matchAll(/<input\b([^>]*)>/g)) {
@@ -32,12 +58,48 @@ function multipart(fields) {
   return fd;
 }
 
-// 1. Root redirects to the employee list.
+// ---- Signing in ----
+// 0. Signed out: everything private sends you to sign in.
 let res = await get("/");
-check([307, 308].includes(res.status) && res.headers.get("location")?.endsWith("/hr/employees"), "/ redirects to /hr/employees", `${res.status} ${res.headers.get("location")}`);
+check([307, 308].includes(res.status) && res.headers.get("location")?.endsWith("/login"), "/ redirects to /login", `${res.status} ${res.headers.get("location")}`);
+res = await get("/hr/employees?q=x");
+check(res.status === 307 && res.headers.get("location")?.includes("/login?next=%2Fhr%2Femployees%3Fq%3Dx"), "signed-out /hr goes to /login and remembers the page", res.headers.get("location"));
+res = await get("/me");
+check(res.status === 307 && res.headers.get("location")?.endsWith("/login"), "signed-out /me goes to /login");
+res = await get("/hr/employees/export", { headers: { Cookie: "oa_session=forged-token" } });
+check(res.status === 307 && (res.headers.get("location") ?? "").includes("/login"), "a made-up session cookie gets no CSV", `${res.status} ${res.headers.get("location")}`);
+
+// 1. HR sets a password from the link printed by `npm run auth:link`, and is signed in.
+const hrLink = process.env.E2E_HR_LINK;
+check(Boolean(hrLink), "test runner provided an HR sign-in link");
+const hrPath = new URL(hrLink).pathname;
+let html = await text(hrPath);
+check(html.includes("Welcome, Demo HR Admin"), "sign-in link page greets the HR user");
+const HR_PW = "hr test password 123";
+res = await get(hrPath, { method: "POST", body: multipart({ ...formInputs(html).fields, password: "short", confirm: "short" }) });
+check((await res.text()).includes("at least 10 characters"), "a too-short password is refused");
+as("hr");
+res = await get(hrPath, { method: "POST", body: multipart({ ...formInputs(html).fields, password: HR_PW, confirm: HR_PW }) });
+check([303, 307].includes(res.status) && res.headers.get("location")?.endsWith("/hr/employees") && jars.hr.has("oa_session"), "setting the password signs HR in", `${res.status} ${res.headers.get("location")}`);
+const cookieHeader = res.headers.getSetCookie().join(" ");
+check(/HttpOnly/i.test(cookieHeader) && /SameSite=lax/i.test(cookieHeader), "session cookie is HttpOnly and SameSite=Lax");
+as("anonymous");
+html = await text(hrPath);
+check(html.includes("can&#x27;t be used") || html.includes("can't be used"), "the link can't be used twice");
+
+// 2. Sign in with the password (wrong one first).
+html = await text("/login");
+res = await get("/login", { method: "POST", body: multipart({ ...formInputs(html).fields, email: "hr@example.com", password: "wrong password!" }) });
+check((await res.text()).includes("Email or password is incorrect"), "wrong password is refused with a generic message");
+as("hr");
+jars.hr.clear();
+res = await get("/login", { method: "POST", body: multipart({ ...formInputs(html).fields, email: "HR@example.com", password: HR_PW, next: "/hr/templates" }) });
+check([303, 307].includes(res.status) && res.headers.get("location")?.endsWith("/hr/templates"), "signing in returns HR to the page they asked for", res.headers.get("location"));
+res = await get("/login", { method: "POST", body: multipart({ ...formInputs(html).fields, email: "hr@example.com", password: HR_PW, next: "//evil.example/x" }) });
+check(res.headers.get("location")?.endsWith("/hr/employees"), "a ?next= pointing at another site is ignored", res.headers.get("location"));
 
 // 2. List shows the demo hires.
-let html = await text("/hr/employees");
+html = await text("/hr/employees");
 check(html.includes("Ana Souza") && html.includes("Minh Tran"), "list shows both demo hires");
 check(html.includes("Export CSV") && html.includes("Add new hire"), "list has export and add buttons");
 
@@ -70,7 +132,7 @@ check(html.includes("Employee not found"), "unknown id shows 'Employee not found
 
 // 7. Create a hire through the real form (no JavaScript).
 html = await text("/hr/employees/new");
-const { fields: newFields } = formInputs(html);
+const { fields: newFields } = formInputs(html, 'name="fullName"');
 const actionKeys = Object.keys(newFields).filter((k) => k.startsWith("$ACTION"));
 check(actionKeys.length > 0, "new-hire form has server action fields", actionKeys.join(","));
 const hire = {
@@ -126,7 +188,7 @@ check(/completed \d{4}-\d{2}-\d{2}/.test(html), "a task's Done button marks it c
 
 // 12. A form posted from another website is rejected (CSRF protection).
 html = await text("/hr/employees/new");
-res = await get("/hr/employees/new", { method: "POST", body: multipart({ ...formInputs(html).fields, ...hire, email: "csrf@example.com" }), headers: { Origin: "https://evil.example" } });
+res = await get("/hr/employees/new", { method: "POST", body: multipart({ ...formInputs(html, 'name="fullName"').fields, ...hire, email: "csrf@example.com" }), headers: { Origin: "https://evil.example" } });
 const after = await text("/hr/employees?status=ALL&q=csrf@example.com");
 check(res.status >= 400 && after.includes("No employees match"), "cross-site form post is rejected and saves nothing", `HTTP ${res.status}`);
 
@@ -152,7 +214,7 @@ check(html.includes("Family only"), "family-only templates are labelled");
 // 14. Add a template through the form.
 html = await text("/hr/templates/new");
 const tplFields = {
-  ...formInputs(html).fields,
+  ...formInputs(html, 'name="titleEn"').fields,
   titleEn: "E2E collect staff ID card",
   titleJa: "社員証を受け取る",
   descriptionEn: "Reception, 1F",
@@ -190,7 +252,7 @@ async function addHire(email) {
   const page = await text("/hr/employees/new");
   const r = await get("/hr/employees/new", {
     method: "POST",
-    body: multipart({ ...formInputs(page).fields, ...hire, fullName: email, email, hasDependents: "" }),
+    body: multipart({ ...formInputs(page, 'name="fullName"').fields, ...hire, fullName: email, email, hasDependents: "" }),
   });
   const id = /\/hr\/employees\/([^/?]+)/.exec(r.headers.get("location") ?? "")?.[1];
   return text(`/hr/employees/${id}`);
@@ -209,6 +271,91 @@ html = await text(`/hr/templates/${tplId}`);
 check(html.includes("e2e-collect-staff-id-card") && html.includes('value="E2E collect staff ID card"'), "edit page shows the template and its fixed key");
 html = await text("/hr/templates/does-not-exist");
 check(html.includes("Checklist template not found"), "unknown template shows 'not found'");
+
+// ---- Employee portal ----
+// 18. HR creates a sign-in link for Ana on her page.
+as("hr");
+html = await text("/hr/employees?q=ana.souza");
+const anaPage = `/hr/employees/${/href="\/hr\/employees\/([^"?/]+)"[^>]*>Ana Souza/.exec(html)?.[1]}`;
+html = await text(anaPage);
+check(html.includes("Hasn&#x27;t set a password yet") || html.includes("Hasn't set a password yet"), "HR sees that Ana has no password yet");
+res = await clickForm(anaPage, ">Create sign-in link<");
+html = plain(await res.text());
+const anaLink = /data-testid="sign-in-link"[^>]*value="([^"]+)"|value="([^"]+)"[^>]*data-testid="sign-in-link"/.exec(html);
+const anaUrl = anaLink?.[1] ?? anaLink?.[2];
+check(Boolean(anaUrl?.includes("/welcome/")), "HR gets a one-time link to send", anaUrl?.replace(/welcome\/.+/, "welcome/…"));
+
+// 19. Ana sets her password and lands on her checklist.
+as("employee");
+const anaPath = new URL(anaUrl).pathname;
+html = await text(anaPath);
+check(html.includes("Welcome, Ana Souza"), "Ana's link greets her by name");
+const ANA_PW = "ana test password 456";
+res = await get(anaPath, { method: "POST", body: multipart({ ...formInputs(html).fields, password: ANA_PW, confirm: ANA_PW }) });
+check(res.headers.get("location")?.endsWith("/me"), "setting her password takes Ana to /me", res.headers.get("location"));
+html = await text("/me");
+check(html.includes("My onboarding checklist") && html.includes("Register your address at the ward office"), "Ana sees her own checklist");
+check(!html.includes("Minh Tran") && !html.includes("Bring your family"), "Ana sees none of Minh's details or family tasks");
+check(html.includes('href="/me/guides/resident-registration"'), "tasks link to their guide");
+
+// 20. Ana can't reach HR pages or HR data.
+html = await text("/hr/employees");
+check(metaRedirect(html) === "/me" && !html.includes("Minh Tran"), "Ana is sent from /hr back to /me without seeing hires", metaRedirect(html));
+res = await get("/hr/employees/export?status=ALL");
+check(res.status === 307 && res.headers.get("location")?.endsWith("/me"), "Ana can't download the hires CSV", `${res.status} ${res.headers.get("location")}`);
+as("hr");
+const minhPage = await text("/hr/employees?q=minh");
+const minhId = /href="\/hr\/employees\/([^"?/]+)"[^>]*>Minh Tran/.exec(minhPage)?.[1];
+const archiveMinh = formInputs(await text(`/hr/employees/${minhId}`), formsOf(await text(`/hr/employees/${minhId}`)).findIndex((f) => f.includes(">Archive<"))).fields;
+as("employee");
+res = await get(`/hr/employees/${minhId}`, { method: "POST", body: multipart(archiveMinh) });
+as("hr");
+html = await text("/hr/employees?q=minh");
+check(html.includes("Minh Tran"), "Ana posting HR's archive button for Minh changes nothing", `HTTP ${res.status}`);
+
+// 21. Ana marks a task done; HR sees it.
+as("employee");
+res = await clickForm("/me", ">Mark done<");
+html = await text("/me");
+check(/Done on \d{4}-\d{2}-\d{2}/.test(html), "Ana marks a task done");
+check(!html.includes(">Skip<"), "Ana has no Skip button (HR decides that)");
+as("hr");
+html = await text(anaPage);
+check(/completed \d{4}-\d{2}-\d{2}/.test(html) && (html.includes("Has set a password") ), "HR sees Ana's progress and that she can sign in");
+
+// 22. Language switch and guides.
+as("employee");
+res = await clickForm("/me", ">日本語<");
+html = await text("/me");
+check(html.includes("入社手続きチェックリスト") && html.includes("役所で住所の届出（転入届）"), "switching to 日本語 shows the checklist in Japanese", html.includes("入社") ? "" : "no Japanese heading");
+html = await text("/me/guides");
+check(html.includes("行政手続き") && html.includes("住所の届出（転入届）"), "guide list in Japanese");
+html = await text("/me/guides/resident-registration");
+check(html.includes("<h2") && html.includes("手順") && html.includes("<ol"), "guide body renders as headings and lists");
+check(html.includes("人事部の確認前"), "unreviewed guides carry a warning");
+html = await text("/me/guides/no-such-guide");
+check(html.includes("ガイドが見つかりません"), "unknown guide shows not found");
+res = await clickForm("/me", ">English<");
+
+// 23. Signing out ends the session for real.
+const anaToken = jars.employee.get("oa_session");
+res = await clickForm("/me", ">Sign out<");
+check(!jars.employee.has("oa_session") && (res.headers.get("location") ?? "").endsWith("/login"), "sign out clears the cookie and goes to /login", res.headers.get("location"));
+html = await text("/me", { headers: { Cookie: `oa_session=${anaToken}` } });
+const replay = await get("/me", { headers: { Cookie: `oa_session=${anaToken}` } });
+const replayHtml = plain(await replay.text());
+check(metaRedirect(replayHtml) === "/login" && !replayHtml.includes("Register your address"), "the old session cookie no longer works", metaRedirect(replayHtml));
+
+// 24. Archiving a hire signs them out.
+as("employee");
+html = await text("/login");
+res = await get("/login", { method: "POST", body: multipart({ ...formInputs(html).fields, email: "ana.souza@example.com", password: ANA_PW }) });
+check(res.headers.get("location")?.endsWith("/me"), "Ana signs in with her password");
+as("hr");
+res = await clickForm(anaPage, ">Archive<");
+as("employee");
+html = await text("/me");
+check(metaRedirect(html) === "/login", "after HR archives Ana, her session stops working");
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);

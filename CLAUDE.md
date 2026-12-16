@@ -10,19 +10,38 @@ An HR-facing platform for onboarding international employees in Japan. HR tracks
 
 **Current state:** built so far: the database (schema, migrations, starter content, demo data), the checklist rules (`src/lib/checklist.ts`), the Claude CLI wrapper, and the **HR employee tracker** (`/hr/employees`: list with search, status and overdue filters, CSV export, add/edit hire with automatic checklist creation and re-sync, archive, task status buttons), and **checklist templates** (`/hr/templates`: add, edit, reorder with ↑/↓, activate and deactivate; `src/lib/templates.ts`). Template changes affect new hires; existing tasks are copies. A template's `key` is generated from its English title and never changes. The seed creates templates only and never overwrites them, so HR edits survive `db:seed`.
 
-How the tracker is built:
-- Data logic lives in `src/lib/employees.ts`. Every function takes `db` as a parameter, so `tests/db/employees.test.ts` runs it against a throwaway DB (`tests/helpers/test-db.ts`).
-- Pages and server actions in `src/app/hr/employees/` are thin wrappers around it.
-- **Access:** there is no login yet. `requireHr()` (`src/lib/auth.ts`) is a temporary stand-in that returns the HR user. The app is safe only because `dev`/`start` bind to 127.0.0.1. Every HR server action, route handler and data-reading page must call `await requireHr()` first; `tests/lib/hr-actions-guard.test.ts` fails if one doesn't. The login step replaces the body of `requireHr()`.
-- Pages that read data put the reading component inside `<Suspense>` and call `await connection()` (Cache Components).
+Also built: **sign-in** and the **employee portal** (`/me`). The portal shows the hire's own checklist, where they can start, finish and reopen their tasks (only HR can skip), and the guides (`/me/guides`) in English or Japanese, with a language switch. The portal's interface text is in `src/lib/portal-text.ts`; the app-wide EN/JA step will move it to next-intl.
+
+How features are built:
+- Data logic lives in `src/lib/*.ts` (employees, templates, portal, sessions). Every function takes `db` as a parameter, so `tests/db/*.test.ts` run it against a throwaway DB (`tests/helpers/test-db.ts`).
+- Pages and server actions in `src/app/` are thin wrappers around it.
+- Pages that read data put the reading component inside `<Suspense>`. Cache Components makes that mandatory for cookies, params and the database.
+
+Sign-in:
+- **Sessions:** a random token in the httpOnly `oa_session` cookie. Only its SHA-256 hash is stored, in the `Session` table, valid 14 days.
+- **Passwords:** scrypt (`src/lib/passwords.ts`).
+- **No default passwords.** HR creates one-time sign-in links for hires on the hire's page (`SetupToken`, 7 days, single use; a new link cancels older ones). HR's own first link comes from `npm run auth:link -- hr@example.com`.
+- **Archived hires** can't sign in, and their existing sessions stop working immediately.
+- **Failed sign-ins** are limited per email in memory (5 per 15 minutes).
+
+Access rules:
+- `src/proxy.ts` only redirects requests without a session cookie to `/login`. The real check is in each page and action:
+  - `await requireHr()` first in every HR action, route handler and data-reading page.
+  - `await requireEmployee()` first in every `/me` action and page.
+  - Both live in `src/lib/auth.ts` and redirect to `/login`, or to the user's own home if they have the wrong role.
+  - `tests/lib/access-guard.test.ts` fails if any server action or route in `src/app` lacks its guard. The public sign-in actions in `src/app/(auth)/actions.ts` are listed there explicitly.
+- Employee data functions take the `employeeId` from `requireEmployee()`, never from the request. Another hire's task looks the same as a missing one.
+- A redirect from inside `<Suspense>` arrives as a `<meta http-equiv="refresh">` with HTTP 200, not a 307. The e2e checks test for that.
+- The app is bound to 127.0.0.1, and cookies are not `Secure`: it is served over plain http locally.
 
 The remaining v1 features are `it.todo` entries in `tests/features/feature-spec.test.ts`. That file is the source of truth for what v1 must do: turn its todos into real tests as each feature is built.
 
 ## Commands
 
 ```powershell
-npm run dev          # dev server on http://127.0.0.1:3000 (bound to this PC only; see "Access" below)
-npm run test:e2e     # builds, starts the app on 127.0.0.1:3100 against a copy of dev.db, submits real forms, stops it
+npm run dev          # dev server on http://127.0.0.1:3000 (bound to this PC only)
+npm run auth:link -- hr@example.com   # print a one-time link to set that account's password (HR's first sign-in)
+npm run test:e2e     # builds, starts the app on 127.0.0.1:3100 against a copy of dev.db (passwords cleared), signs in, submits real forms, stops it
 npm run build        # production build (also typechecks)
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
@@ -38,7 +57,7 @@ npm run db:reset     # wipe prisma/dev.db, re-apply migrations, re-seed
 npm run db:studio    # browse the database in a web UI
 ```
 
-First-time setup: copy `.env.example` to `.env` (DATABASE_URL, read by both the Prisma CLI and the app), then `npm install` (its `postinstall` runs `prisma generate`), then `npm run db:reset`.
+First-time setup: copy `.env.example` to `.env` (DATABASE_URL, read by both the Prisma CLI and the app), then `npm install` (its `postinstall` runs `prisma generate`), then `npm run db:reset`, then `npm run auth:link -- hr@example.com` and open the printed link to set the HR password.
 
 Windows / PowerShell environment. Node and Git were installed via winget, so a shell opened before the install may not have them on PATH. Minimum Node is 20.15 (`engines`): the test helpers use `zlib.crc32`, and `vitest.config.mts` uses `import.meta.dirname`.
 

@@ -8,7 +8,27 @@ import { requireHr } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { changeTaskStatus, createEmployee, DuplicateEmailError, setEmployeeStatus, updateEmployee } from "@/lib/employees";
 import { formValues, parseEmployeeForm } from "@/lib/validation/employee";
+import { appBaseUrl } from "@/lib/app-url";
+import { createSetupToken } from "@/lib/sessions";
 import type { EmployeeFormState } from "./form-state";
+
+export interface SignInLinkState {
+  link?: string;
+  expiresAt?: string;
+  error?: string;
+}
+
+/** Creates a one-time link the hire uses to choose a password. Earlier unused links stop working. */
+export async function createSignInLinkAction(employeeId: string): Promise<SignInLinkState> {
+  await requireHr();
+  const db = getDb();
+  const employee = await db.employee.findUnique({ where: { id: Id.parse(employeeId) }, select: { userId: true, status: true } });
+  if (!employee?.userId) return { error: "This hire has no login account." };
+  if (employee.status !== "ACTIVE") return { error: "Restore this hire to active before creating a sign-in link." };
+  const { token, expiresAt } = await createSetupToken(db, employee.userId);
+  refresh();
+  return { link: `${await appBaseUrl()}/welcome/${token}`, expiresAt: expiresAt.toISOString() };
+}
 
 const Id = z.string().min(1).max(64);
 const EmployeeStatusSchema = z.enum(["ACTIVE", "ARCHIVED"]);

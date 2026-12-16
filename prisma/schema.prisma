@@ -71,8 +71,35 @@ model User {
   locale       Language  @default(en)
   employee     Employee?
   documents    Document[]
+  sessions     Session[]
+  setupTokens  SetupToken[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+}
+
+/// A signed-in browser. The cookie holds a random token; only its SHA-256 hash is stored here.
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// One-time link that lets a user set their password (first sign-in or reset). Only the hash is stored.
+model SetupToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 /// A new hire being onboarded.
