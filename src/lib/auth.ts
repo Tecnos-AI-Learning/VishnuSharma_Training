@@ -6,6 +6,7 @@
 // and to the user's own home when they have the wrong role.
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache } from "react";
 import { getDb } from "@/lib/db";
 import { getSessionUser, type SessionUser } from "@/lib/sessions";
@@ -14,6 +15,8 @@ export const SESSION_COOKIE = "oa_session";
 
 /** The signed-in user for this request, or null. Looked up once per request. */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  // Request-time only: the session check compares expiry with the current time.
+  await connection();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   return getSessionUser(getDb(), token);
 });
