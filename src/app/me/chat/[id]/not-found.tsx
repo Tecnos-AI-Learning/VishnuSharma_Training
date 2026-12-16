@@ -5,7 +5,7 @@ export default function ChatNotFound() {
     <div className="space-y-3">
       <h1 className="text-xl font-semibold">Conversation not found / 会話が見つかりません</h1>
       <Link href="/me/chat" className="text-sm text-sky-800 hover:underline">
-        ← Ask the assistant / アシスタントに質問
+        ← Ask for Assistance / アシスタントに質問
       </Link>
     </div>
   );

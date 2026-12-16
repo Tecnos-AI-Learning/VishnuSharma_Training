@@ -357,7 +357,7 @@ res = await clickForm("/me", ">English<");
 // ---- Assistant chat (the server uses the fake `claude` in "assistant" mode) ----
 as("employee");
 html = await text("/me");
-check(html.includes('href="/me/chat"') && html.includes("Ask the assistant"), "portal nav links to the assistant");
+check(html.includes('href="/me/chat"') && html.includes("Ask for Assistance"), "portal nav links to the assistant");
 html = await text("/me/chat");
 check(html.includes("You could ask:") && /name="question"/.test(html), "new chat shows suggestions and a question box");
 const askOn = async (page, question) => {

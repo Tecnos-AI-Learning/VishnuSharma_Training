@@ -32,8 +32,8 @@ const en = {
   unreviewed:
     "HR has not reviewed this guide yet. Rules change; check with the office concerned or HR before relying on it.",
   notFound: "Page not found",
-  navChat: "Ask the assistant",
-  chatTitle: "Ask the assistant",
+  navChat: "Ask for Assistance",
+  chatTitle: "Ask for Assistance",
   chatIntro:
     "Ask about procedures, work culture or daily life in Japan, in English or Japanese. Answers come from the company's guides, with the passages they're based on.",
   newChat: "New conversation",
