@@ -83,7 +83,7 @@ npm run dev          # dev server on http://127.0.0.1:3000 (bound to this PC onl
 npm run auth:link -- hr@example.com   # print a one-time link to set that account's password (HR's first sign-in)
 npm run test:e2e     # builds, starts the app on 127.0.0.1:3100 against a copy of dev.db (passwords cleared), signs in, submits real forms, stops it
 npm run build        # production build (also typechecks)
-npm run typecheck    # tsc --noEmit
+npm run typecheck    # generates the route types (next typegen), then tsc --noEmit
 npm run lint         # eslint
 npm test             # vitest run: all tests; live Claude tests are skipped
 npm run test:live    # live tests against the real logged-in `claude` CLI (uses the Team account's Claude usage)

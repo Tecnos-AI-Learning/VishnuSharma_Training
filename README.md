@@ -39,7 +39,7 @@ Open the printed link, choose a password, and you're signed in as HR. To let a h
 ```bash
 npm run dev         # development server on http://127.0.0.1:3000
 npm run build       # production build (also typechecks)
-npm run typecheck   # tsc --noEmit
+npm run typecheck   # generates the route types (next typegen), then tsc --noEmit
 npm run lint        # eslint
 npm test            # unit and database tests (vitest); live Claude tests are skipped
 npm run test:e2e    # builds, runs the app on 127.0.0.1:3100 against a copy of dev.db, and drives the real pages
