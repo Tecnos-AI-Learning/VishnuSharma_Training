@@ -1,6 +1,6 @@
 // Server actions and route handlers can be reached by direct requests, so each must check who is
 // signed in before doing anything. This static check covers every one in src/app:
-// - under src/app/hr: the first statement is `await requireHr()`
+// - under src/app/hr: the first statement is `await requireHr()` (optionally `const user = ...`)
 // - under src/app/me: the first statement is `await requireEmployee()` (optionally `const me = ...`)
 // - the public sign-in actions are listed explicitly below; any other file fails the test.
 // Pages that read the database must call the matching guard too.
@@ -48,7 +48,7 @@ function exportedAsyncFunctions(source: string): { name: string; body: string }[
 }
 
 const AREAS = [
-  { prefix: `hr${path.sep}`, guard: /^await requireHr\(\)/, name: "requireHr()" },
+  { prefix: `hr${path.sep}`, guard: /^(const \w+ = )?await requireHr\(\)/, name: "requireHr()" },
   { prefix: `me${path.sep}`, guard: /^(const \w+ = )?await requireEmployee\(\)/, name: "requireEmployee()" },
 ];
 const PUBLIC_ACTIONS: Record<string, string[]> = {

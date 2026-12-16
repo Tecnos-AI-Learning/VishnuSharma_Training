@@ -17,6 +17,9 @@ export default function HrLayout({ children }: LayoutProps<"/hr">) {
             <Link href="/hr/templates" className="text-zinc-700 hover:text-sky-800">
               Checklist templates
             </Link>
+            <Link href="/hr/documents" className="text-zinc-700 hover:text-sky-800">
+              Documents
+            </Link>
           </nav>
           <div className="ml-auto">
             <Suspense fallback={null}>

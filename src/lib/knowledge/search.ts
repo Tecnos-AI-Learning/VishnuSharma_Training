@@ -6,12 +6,15 @@ import type { PrismaClient } from "@/generated/prisma/client";
 
 export type Lang = "en" | "ja";
 
+/** A searchable piece of a guide (articleId + slug) or of an HR-uploaded document (documentId). */
 export interface Section {
   /** Unique within the index, e.g. "resident-registration:en:2". */
   key: string;
-  articleId: string;
-  slug: string;
+  articleId?: string;
+  slug?: string;
+  documentId?: string;
   lang: Lang;
+  /** Title of the guide or document the section belongs to. */
   articleTitle: string;
   heading: string | null;
   text: string;
@@ -26,15 +29,16 @@ export interface ArticleLike {
   bodyJa: string;
 }
 
-const MAX_SECTION_CHARS = 1500;
+export const MAX_SECTION_CHARS = 1500;
 
-/** Splits one language of an article into sections at "## " headings (long sections at paragraphs). */
-export function sectionsOf(article: ArticleLike, lang: Lang): Section[] {
-  const title = lang === "ja" ? article.titleJa : article.titleEn;
-  const body = (lang === "ja" ? article.bodyJa : article.bodyEn).replace(/\r\n?/g, "\n");
+/**
+ * Splits text into sections at Markdown "## " headings; sections longer than MAX_SECTION_CHARS are
+ * split at paragraphs, then lines, then sentence ends. Every piece is at most MAX_SECTION_CHARS long.
+ */
+export function splitSections(body: string): { heading: string | null; text: string }[] {
   const raw: { heading: string | null; text: string }[] = [];
   let current: { heading: string | null; lines: string[] } = { heading: null, lines: [] };
-  for (const line of body.split("\n")) {
+  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
     const h = /^##+\s+(.*)$/.exec(line.trim());
     if (h) {
       raw.push({ heading: current.heading, text: current.lines.join("\n").trim() });
@@ -42,34 +46,48 @@ export function sectionsOf(article: ArticleLike, lang: Lang): Section[] {
     } else current.lines.push(line);
   }
   raw.push({ heading: current.heading, text: current.lines.join("\n").trim() });
-
-  const out: Section[] = [];
-  for (const s of raw.filter((r) => r.text)) {
-    for (const piece of splitLong(s.text)) {
-      out.push({
-        key: `${article.slug}:${lang}:${out.length}`,
-        articleId: article.id,
-        slug: article.slug,
-        lang,
-        articleTitle: title,
-        heading: s.heading,
-        text: piece,
-      });
-    }
-  }
-  return out;
+  return raw.filter((r) => r.text).flatMap((s) => splitLong(s.text).map((text) => ({ heading: s.heading, text })));
 }
 
-function splitLong(text: string): string[] {
+/** Splits one language of an article into sections. */
+export function sectionsOf(article: ArticleLike, lang: Lang): Section[] {
+  const title = lang === "ja" ? article.titleJa : article.titleEn;
+  return splitSections(lang === "ja" ? article.bodyJa : article.bodyEn).map((s, i) => ({
+    key: `${article.slug}:${lang}:${i}`,
+    articleId: article.id,
+    slug: article.slug,
+    lang,
+    articleTitle: title,
+    heading: s.heading,
+    text: s.text,
+  }));
+}
+
+// Each level splits at a finer boundary; the last one cuts at a fixed length.
+const SPLITTERS: { split: (t: string) => string[]; joiner: string }[] = [
+  { split: (t) => t.split(/\n{2,}/), joiner: "\n\n" },
+  { split: (t) => t.split("\n"), joiner: "\n" },
+  { split: (t) => t.split(/(?<=[.!?。！？])\s*/), joiner: " " },
+];
+
+function splitLong(text: string, level = 0): string[] {
   if (text.length <= MAX_SECTION_CHARS) return [text];
+  if (level >= SPLITTERS.length) {
+    const chars = [...text];
+    const out: string[] = [];
+    for (let i = 0; i < chars.length; i += MAX_SECTION_CHARS) out.push(chars.slice(i, i + MAX_SECTION_CHARS).join(""));
+    return out;
+  }
+  const { split, joiner } = SPLITTERS[level];
   const pieces: string[] = [];
   let buf = "";
-  for (const para of text.split(/\n{2,}/)) {
-    if (buf && buf.length + para.length + 2 > MAX_SECTION_CHARS) {
+  for (const part of split(text).flatMap((p) => splitLong(p, level + 1))) {
+    if (!part.trim()) continue;
+    if (buf && buf.length + part.length + joiner.length > MAX_SECTION_CHARS) {
       pieces.push(buf);
       buf = "";
     }
-    buf = buf ? `${buf}\n\n${para}` : para;
+    buf = buf ? `${buf}${joiner}${part}` : part;
   }
   if (buf) pieces.push(buf);
   return pieces;
@@ -169,18 +187,45 @@ export class SectionIndex {
   }
 }
 
-// Cache the index; rebuild when any article changes (count or latest update time).
-let cached: { signature: string; index: SectionIndex } | undefined;
+// Cache the index per database; rebuild when any guide or document is added, changed or removed.
+const cache = new WeakMap<PrismaClient, { signature: string; index: SectionIndex }>();
 
-export async function getGuideIndex(db: PrismaClient): Promise<SectionIndex> {
-  const stats = await db.article.aggregate({ _count: true, _max: { updatedAt: true } });
-  const signature = `${stats._count}:${stats._max.updatedAt?.toISOString() ?? ""}`;
-  if (cached?.signature === signature) return cached.index;
-  const articles = await db.article.findMany({
-    select: { id: true, slug: true, titleEn: true, titleJa: true, bodyEn: true, bodyJa: true },
-    orderBy: { sortOrder: "asc" },
-  });
-  const index = new SectionIndex(articles.flatMap((a) => [...sectionsOf(a, "en"), ...sectionsOf(a, "ja")]));
-  cached = { signature, index };
+/** The search index over all guides (both languages) and all HR-uploaded documents. */
+export async function getKnowledgeIndex(db: PrismaClient): Promise<SectionIndex> {
+  const [a, d] = await Promise.all([
+    db.article.aggregate({ _count: true, _max: { updatedAt: true } }),
+    db.document.aggregate({ _count: true, _max: { updatedAt: true } }),
+  ]);
+  const signature = [a._count, a._max.updatedAt?.toISOString(), d._count, d._max.updatedAt?.toISOString()].join(":");
+  const hit = cache.get(db);
+  if (hit?.signature === signature) return hit.index;
+
+  const [articles, chunks] = await Promise.all([
+    db.article.findMany({
+      select: { id: true, slug: true, titleEn: true, titleJa: true, bodyEn: true, bodyJa: true },
+      orderBy: { sortOrder: "asc" },
+    }),
+    db.chunk.findMany({
+      where: { documentId: { not: null } },
+      select: { ordinal: true, heading: true, text: true, document: { select: { id: true, title: true, language: true } } },
+      orderBy: [{ documentId: "asc" }, { ordinal: "asc" }],
+    }),
+  ]);
+  const documentSections: Section[] = chunks.flatMap((c) =>
+    c.document
+      ? [
+          {
+            key: `doc:${c.document.id}:${c.ordinal}`,
+            documentId: c.document.id,
+            lang: c.document.language,
+            articleTitle: c.document.title,
+            heading: c.heading,
+            text: c.text,
+          },
+        ]
+      : [],
+  );
+  const index = new SectionIndex([...articles.flatMap((x) => [...sectionsOf(x, "en"), ...sectionsOf(x, "ja")]), ...documentSections]);
+  cache.set(db, { signature, index });
   return index;
 }

@@ -207,12 +207,16 @@ model Document {
   filename     String
   mimeType     String
   sizeBytes    Int
-  /// Full extracted text.
+  /// Full extracted text (the original file itself is not kept).
   text         String
+  /// Language of the text; searches match questions in this language.
+  language     Language @default(en)
   uploadedById String?
   uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   chunks       Chunk[]
   createdAt    DateTime @default(now())
+  /// Changes when the file is replaced; part of the search index's cache key.
+  updatedAt    DateTime @default(now()) @updatedAt
 }
 
 /// A searchable piece of a Document or an Article. Exactly one of documentId / articleId is set.
@@ -223,6 +227,8 @@ model Chunk {
   articleId  String?
   article    Article?  @relation(fields: [articleId], references: [id], onDelete: Cascade)
   ordinal    Int
+  /// The section heading the text sits under, if the document has headings.
+  heading    String?
   text       String
   language   Language?
 

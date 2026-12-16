@@ -8,7 +8,7 @@ import { ASSISTANT_SYSTEM_PROMPT, buildUserPrompt, type HistoryMessage } from "@
 import type { ClaudeRunner } from "@/lib/ai/claude-cli";
 import { formatDateOnly } from "@/lib/dates";
 import { NotFoundError } from "@/lib/employees";
-import { detectLang, getGuideIndex } from "@/lib/knowledge/search";
+import { detectLang, getKnowledgeIndex } from "@/lib/knowledge/search";
 
 export const MAX_QUESTION_CHARS = 2000;
 /** Earlier messages sent along with each question. */
@@ -22,12 +22,18 @@ export class InvalidQuestionError extends Error {
   }
 }
 
-/** A quote shown under an answer, linked to the guide it came from. Stored as JSON in Message.citations. */
+/**
+ * A quote shown under an answer. Stored as JSON in Message.citations. Quotes from a guide carry its
+ * slug (linked); quotes from an HR-uploaded document carry its documentId (hires can't open documents).
+ */
 export interface Citation {
-  slug: string;
+  slug?: string;
+  documentId?: string;
   title: string;
   quote: string;
 }
+
+export const DOCUMENT_SOURCE_PREFIX = "Company document: ";
 
 export type EscalationReason = Answer["escalate"]["reason"];
 
@@ -76,15 +82,21 @@ export async function askAssistant(
   // Search with the question plus the previous question, so follow-ups ("what do I bring?") still find the topic.
   const previousQuestion = [...history].reverse().find((m) => m.role === "employee")?.text ?? "";
   const lang = detectLang(question);
-  const index = await getGuideIndex(db);
+  const index = await getKnowledgeIndex(db);
   const hits = index.search(`${question} ${previousQuestion}`, { limit: SOURCES_PER_QUESTION, lang });
-  const sources: (Source & { slug: string })[] = hits.map((h, i) => ({
-    id: `S${i + 1}`,
-    title: h.section.heading ? `${h.section.articleTitle} › ${h.section.heading}` : h.section.articleTitle,
-    text: h.section.text,
-    articleId: h.section.articleId,
-    slug: h.section.slug,
-  }));
+  const sources: (Source & { slug?: string; label: string })[] = hits.map((h, i) => {
+    const s = h.section;
+    const label = s.heading ? `${s.articleTitle} › ${s.heading}` : s.articleTitle;
+    return {
+      id: `S${i + 1}`,
+      title: s.documentId ? `${DOCUMENT_SOURCE_PREFIX}${label}` : label,
+      label,
+      text: s.text,
+      articleId: s.articleId,
+      documentId: s.documentId,
+      slug: s.slug,
+    };
+  });
 
   const prompt = buildUserPrompt(
     question,
@@ -103,8 +115,10 @@ export async function askAssistant(
   const answer = parseAnswer(result.structured);
 
   const citations: Citation[] = verifyQuotes(answer, sources).map((v) => {
-    const src = v.source as Source & { slug: string };
-    return { slug: src.slug, title: src.title, quote: v.quote };
+    const src = v.source as (typeof sources)[number];
+    return src.documentId
+      ? { documentId: src.documentId, title: src.label, quote: v.quote }
+      : { slug: src.slug, title: src.label, quote: v.quote };
   });
   const escalate = answer.escalate.needed && answer.escalate.reason !== "none" ? answer.escalate : null;
 
@@ -195,7 +209,10 @@ export function parseCitations(json: string | null): Citation[] {
     const value: unknown = JSON.parse(json);
     if (!Array.isArray(value)) return [];
     return value.filter(
-      (c): c is Citation => typeof c?.slug === "string" && typeof c?.title === "string" && typeof c?.quote === "string",
+      (c): c is Citation =>
+        (typeof c?.slug === "string" || typeof c?.documentId === "string") &&
+        typeof c?.title === "string" &&
+        typeof c?.quote === "string",
     );
   } catch {
     return [];

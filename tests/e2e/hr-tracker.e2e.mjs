@@ -1,5 +1,6 @@
 ﻿// End-to-end smoke test against a running `next start` on BASE. Submits real forms without JavaScript
 // (progressive enhancement), the way a browser would before hydration.
+import { makeDocx, makePdf } from "../helpers/fixtures.ts";
 const BASE = process.env.BASE ?? "http://127.0.0.1:3100";
 let failures = 0;
 const check = (ok, label, extra = "") => {
@@ -376,6 +377,92 @@ as("hr");
 html = await text(anaPage);
 check(html.includes("Questions for HR") && html.includes("Visa / residence") && html.includes("Can I change my visa to a different type?"), "HR sees the escalated question on Ana's page");
 as("employee");
+
+// ---- Company documents (HR uploads; the assistant quotes them) ----
+const LEAVE_V1 = "Paid leave: new employees receive 10 days of paid annual leave after six months of service.";
+const LEAVE_V2 = "Paid leave: new employees receive 12 days of paid annual leave after three months of service.";
+const LEAVE_Q = "How many days of paid annual leave do new employees get?";
+/** Posts the upload form on `page` with a file; returns the response. */
+async function uploadOn(page, filename, bytes, extra = {}) {
+  const fields = formInputs(await text(page), 'data-testid="document-upload-form"').fields;
+  delete fields.file;
+  const fd = multipart({ ...fields, language: "auto", title: "", ...extra });
+  fd.append("file", new File([bytes], filename));
+  return get(page, { method: "POST", body: fd });
+}
+as("hr");
+html = await text("/hr/employees");
+check(html.includes('href="/hr/documents"'), "HR nav links to Documents");
+html = await text("/hr/documents");
+check(html.includes("Company documents") && html.includes('type="file"') && html.includes("No documents yet"), "the Documents page shows the upload form and an empty list");
+res = await uploadOn("/hr/documents", "scan.pdf", makePdf(""));
+check(plain(await res.text()).includes("probably a scanned PDF"), "a PDF without text is refused with an explanation");
+res = await uploadOn("/hr/documents", "policy.doc", new TextEncoder().encode("old word file"));
+check(plain(await res.text()).includes("save it as .docx"), "an old .doc file is refused with what to do instead");
+res = await uploadOn("/hr/documents", "Leave_policy.pdf", makePdf(LEAVE_V1));
+const docPath = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+check([303, 307].includes(res.status) && /^\/hr\/documents\/[^/]+$/.test(docPath), "a text PDF uploads and opens its page", `${res.status} ${res.headers.get("location")}`);
+html = await text(`${docPath}?saved=uploaded`);
+check(html.includes("Leave policy") && html.includes("Document uploaded") && html.includes(">Ready<"), "the document page shows the title made from the file name and Ready");
+check(/data-testid="document-preview"[\s\S]*10 days of paid annual leave/.test(html), "the page previews the text the assistant will read");
+html = await text("/hr/documents");
+check(/data-testid="documents-table"[\s\S]*Leave policy[\s\S]*Leave_policy\.pdf[\s\S]*PDF/.test(html), "the list shows the document");
+res = await uploadOn("/hr/documents", "handbook.docx", makeDocx(["Commuting allowance", "Submit your commuting pass receipt to HR by the 5th of each month."]), { title: "Employee handbook" });
+const docxPath = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+html = await text(docxPath);
+check(html.includes("Employee handbook") && html.includes("Submit your commuting pass receipt"), "a Word file uploads with the title HR typed");
+// Real-sized files: well over Next.js's default 1 MB action limit, and just over the app's 10 MB limit.
+const para = "Section about office rules, holidays, equipment and the commuting allowance for all staff members.\n\n";
+res = await uploadOn("/hr/documents", "big-manual.md", new TextEncoder().encode(para.repeat(Math.ceil(2.5e6 / para.length))));
+const bigPath = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+check(/^\/hr\/documents\/[^/]+$/.test(bigPath), "a 2.5 MB document uploads", `${res.status} ${res.headers.get("location")}`);
+res = await uploadOn("/hr/documents", "huge.txt", new Uint8Array(10.5 * 1024 * 1024).fill(97));
+check(plain(await res.text()).includes("larger than 10 MB"), "a file over 10 MB is refused with the size message", `HTTP ${res.status}`);
+if (bigPath.startsWith("/hr/documents/")) await clickForm(bigPath, ">Delete document<");
+
+// Ana replays HR's upload form (its hidden action id comes from HR's page).
+const uploadFields = formInputs(await text("/hr/documents"), 'data-testid="document-upload-form"').fields;
+delete uploadFields.file;
+as("employee");
+html = await text("/hr/documents");
+check(metaRedirect(html) === "/me" && !html.includes("Leave_policy.pdf"), "Ana can't open the Documents page", metaRedirect(html));
+const sneaky = multipart({ ...uploadFields, language: "auto", title: "Sneaky" });
+sneaky.append("file", new File([new TextEncoder().encode("Everyone gets 100 days of paid leave every single year here.")], "sneaky.md"));
+res = await get("/hr/documents", { method: "POST", body: sneaky });
+as("hr");
+html = await text("/hr/documents");
+check(!html.includes("Sneaky"), "Ana posting HR's upload form stores nothing", `HTTP ${res.status}`);
+as("employee");
+
+res = await askOn("/me/chat", LEAVE_Q);
+const leaveChat = new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname;
+html = await text(leaveChat);
+check(html.includes(`<blockquote class="border-l-2 border-sky-300 pl-3 text-zinc-700">${LEAVE_V1}</blockquote>`), "the assistant quotes the uploaded policy");
+check(/data-testid="document-citation"[^>]*>Company document: Leave policy</.test(html) && !html.includes('href="/me/guides/undefined"'), "the quote is labelled as a company document, with no link to the file");
+
+as("hr");
+res = await uploadOn(docPath, "leave-2027.pdf", makePdf(LEAVE_V2));
+check((res.headers.get("location") ?? "").includes("saved=replaced"), "HR uploads a new version", res.headers.get("location"));
+html = await text(docPath);
+check(html.includes("12 days of paid annual leave") && !html.includes("10 days of paid annual leave") && html.includes("leave-2027.pdf") && html.includes("Leave policy"), "the new version replaces the text and keeps the title");
+as("employee");
+res = await askOn("/me/chat", LEAVE_Q);
+html = await text(new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname);
+check(html.includes(LEAVE_V2), "the assistant uses the new version straight away");
+
+as("hr");
+res = await clickForm(docPath, ">Delete document<");
+check((res.headers.get("location") ?? "").includes("/hr/documents?saved=deleted"), "HR deletes the document", res.headers.get("location"));
+html = await text("/hr/documents?saved=deleted");
+check(html.includes("Document deleted") && !html.includes("Leave_policy.pdf") && !html.includes("leave-2027.pdf"), "it's gone from the list");
+html = await text(docPath);
+check(html.includes("Document not found"), "its page shows not found");
+as("employee");
+res = await askOn("/me/chat", LEAVE_Q);
+html = await text(new URL(res.headers.get("location") ?? "http://x/none", BASE).pathname);
+check(!html.includes("12 days of paid annual leave") && !html.includes("Company document: Leave policy"), "the assistant stops quoting a deleted document");
+html = await text(leaveChat);
+check(html.includes(LEAVE_V1), "past answers keep the quotes they showed");
 
 // 23. Signing out ends the session for real.
 const anaToken = jars.employee.get("oa_session");

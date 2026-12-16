@@ -77,9 +77,15 @@ export function ChatView({
                       {m.citations.map((c, i) => (
                         <li key={i} className="text-sm">
                           <blockquote className="border-l-2 border-sky-300 pl-3 text-zinc-700">{c.quote}</blockquote>
-                          <Link href={`/me/guides/${c.slug}`} className="mt-1 inline-block pl-3 text-xs text-sky-800 hover:underline">
-                            {t.openGuide}: {c.title} →
-                          </Link>
+                          {c.slug ? (
+                            <Link href={`/me/guides/${c.slug}`} className="mt-1 inline-block pl-3 text-xs text-sky-800 hover:underline">
+                              {t.openGuide}: {c.title} →
+                            </Link>
+                          ) : (
+                            <p className="mt-1 pl-3 text-xs text-zinc-500" data-testid="document-citation">
+                              {t.companyDocument}: {c.title}
+                            </p>
+                          )}
                         </li>
                       ))}
                     </ul>

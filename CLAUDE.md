@@ -18,6 +18,15 @@ The **assistant chat** (`/me/chat`, `src/lib/chat.ts`) works like this:
 3. Keep only the quotes that `verifyQuotes` finds in their source.
 4. Store the question and answer in one transaction, plus an `Escalation` when Claude asks to hand over to HR.
 
+**Company documents** (`/hr/documents`, `src/lib/documents/`):
+- HR uploads PDF, Word (.docx), Markdown or text files up to 10 MB. `extract.ts` reads the text on this PC (pdf-parse, mammoth; UTF-8 with a Shift_JIS fallback). It refuses scanned PDFs (no text), old `.doc` files, wrong types and damaged files, each with a message telling HR what to do instead.
+- Only the extracted text is stored (`Document.text`); the original file is not kept. `store.ts` splits the text with `splitSections` into `Chunk` rows, and `getKnowledgeIndex` adds those to the guide sections. Replacing a document swaps its chunks in one transaction, and deleting it cascades, so the chat sees changes immediately (the index cache key includes document count and latest `updatedAt`).
+- Japanese line breaks are rejoined only for PDFs, where they come from the page layout. Elsewhere they're the author's, and rejoining them would merge Markdown headings into the text.
+- `looksGarbled` flags text with replacement or private-use characters, or mostly symbols; the page then shows "Check the text". The document page previews every section, so HR can see what the assistant will read.
+- Document sources go to Claude as `Company document: <title>`, and the system prompt tells it to prefer them over the guides. Citations then carry `documentId` instead of `slug`; hires see the quote and the document's title, never a link to the file.
+- Search is per language: a document only matches questions in its own language. Cross-language search is a todo in the feature spec.
+- `next.config.ts` raises the server-action body limit and the proxy's `proxyClientMaxBodySize` to 11 MB, and keeps pdf-parse and mammoth out of the bundle (`serverExternalPackages`).
+
 Other chat rules:
 - Escalations get the same timestamp as their answer, which is how the chat places the "passed to HR" note.
 - HR sees escalations on the hire's page. There's no HR reply yet; that comes with the inbox.
@@ -39,7 +48,7 @@ Sign-in:
 
 Access rules:
 - `src/proxy.ts` only redirects requests without a session cookie to `/login`. The real check is in each page and action:
-  - `await requireHr()` first in every HR action, route handler and data-reading page.
+  - `await requireHr()` (or `const user = await requireHr()`) first in every HR action, route handler and data-reading page.
   - `await requireEmployee()` first in every `/me` action and page.
   - Both live in `src/lib/auth.ts` and redirect to `/login`, or to the user's own home if they have the wrong role.
   - `tests/lib/access-guard.test.ts` fails if any server action or route in `src/app` lacks its guard. The public sign-in actions in `src/app/(auth)/actions.ts` are listed there explicitly.
@@ -112,7 +121,7 @@ Decisions already made; follow them unless the user changes them:
 
 - **Two roles:** `HR` (tracker, checklist templates, knowledge base, escalation inbox, analytics) and `EMPLOYEE` (own checklist, guides, chat). Route groups `src/app/(hr)/` and `src/app/(employee)/`.
 - **Checklist generation:** when a hire is created, tasks are created from `ChecklistTemplate`s with due date = start date + offset in days. Templates can be conditional (e.g. dependents). Tasks are copied, so editing a template doesn't change existing hires' tasks.
-- **Knowledge:** curated Japan articles (seeded, EN/JA) plus HR-uploaded PDF/DOCX/MD documents. These are chunked and indexed with **SQLite FTS5** keyword search. No embeddings in v1.
+- **Knowledge:** curated Japan articles (seeded, EN/JA) plus HR-uploaded documents, chunked and searched with the in-memory BM25 index in `src/lib/knowledge/search.ts`. FTS5 was the original plan; the in-memory index is enough at this size. No embeddings in v1.
 - **AI runs through the Claude Code CLI, never the Anthropic API.** This is an organisation rule: no `@anthropic-ai/sdk`, no `ANTHROPIC_API_KEY`, no Console account. The app is local-only and uses the machine's logged-in `claude` (claude.ai Team account). Every AI call goes through `runClaude()` in `src/lib/ai/claude-cli.ts`, which:
   - runs `claude -p --output-format json --tools "" --safe-mode --no-session-persistence` with `--system-prompt`, optional `--json-schema`, model and effort;
   - sends the prompt on **stdin** (it's too long for Windows command lines);
