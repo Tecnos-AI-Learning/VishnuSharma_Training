@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An HR-facing platform for onboarding international employees in Japan. HR tracks each new hire's onboarding checklist, and hires get an AI assistant (Claude) that answers questions about company procedures, Japanese admin procedures (resident registration, My Number, insurance, pension, bank, etc.), workplace culture and daily life, in English or Japanese.
 
-**Current state:** built so far: the database (schema, migrations, starter content, demo data), the checklist rules (`src/lib/checklist.ts`), the Claude CLI wrapper, and the **HR employee tracker** (`/hr/employees`: list with search, status and overdue filters, CSV export, add/edit hire with automatic checklist creation and re-sync, archive, task status buttons).
+**Current state:** built so far: the database (schema, migrations, starter content, demo data), the checklist rules (`src/lib/checklist.ts`), the Claude CLI wrapper, and the **HR employee tracker** (`/hr/employees`: list with search, status and overdue filters, CSV export, add/edit hire with automatic checklist creation and re-sync, archive, task status buttons), and **checklist templates** (`/hr/templates`: add, edit, reorder with ↑/↓, activate and deactivate; `src/lib/templates.ts`). Template changes affect new hires; existing tasks are copies. A template's `key` is generated from its English title and never changes. The seed creates templates only and never overwrites them, so HR edits survive `db:seed`.
 
 How the tracker is built:
 - Data logic lives in `src/lib/employees.ts`. Every function takes `db` as a parameter, so `tests/db/employees.test.ts` runs it against a throwaway DB (`tests/helpers/test-db.ts`).

@@ -28,7 +28,8 @@ export async function seed(db: PrismaClient): Promise<void> {
       if (!articleId) throw new Error(`Template "${t.key}" links to unknown article "${articleSlug}"`);
     }
     const data = { ...fields, requiresDependents: t.requiresDependents ?? false, articleId, sortOrder: i };
-    await db.checklistTemplate.upsert({ where: { key: t.key }, create: data, update: data });
+    // Create-only: HR edits templates in the app (/hr/templates), and re-seeding must not undo them.
+    await db.checklistTemplate.upsert({ where: { key: t.key }, create: data, update: {} });
   }
 
   // Demo HR user.

@@ -130,5 +130,85 @@ res = await get("/hr/employees/new", { method: "POST", body: multipart({ ...form
 const after = await text("/hr/employees?status=ALL&q=csrf@example.com");
 check(res.status >= 400 && after.includes("No employees match"), "cross-site form post is rejected and saves nothing", `HTTP ${res.status}`);
 
+// ---- Checklist templates ----
+const formsOf = (page) => [...page.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map((m) => m[0]);
+/** Submits the button form on `path` whose HTML contains `marker` (first match after `after`, if given). */
+async function clickForm(path, marker, after) {
+  const page = await text(path);
+  const start = after ? page.indexOf(after) : 0;
+  const forms = formsOf(page.slice(start));
+  const offset = formsOf(page.slice(0, start)).length;
+  const idx = forms.findIndex((f) => f.includes(marker));
+  if (idx < 0) return { status: 0 };
+  return get(path, { method: "POST", body: multipart(formInputs(page, offset + idx).fields) });
+}
+
+// 13. Template list and nav.
+html = await text("/hr/templates");
+check(html.includes("Checklist templates") && html.includes("Register your address at the ward office"), "template list shows the seeded templates");
+check(html.includes("14 days after move-in"), "template timing is described in words");
+check(html.includes("Family only"), "family-only templates are labelled");
+
+// 14. Add a template through the form.
+html = await text("/hr/templates/new");
+const tplFields = {
+  ...formInputs(html).fields,
+  titleEn: "E2E collect staff ID card",
+  titleJa: "社員証を受け取る",
+  descriptionEn: "Reception, 1F",
+  descriptionJa: "1階受付",
+  category: "COMPANY",
+  offsetDays: "2",
+  offsetFrom: "START_DATE",
+  articleId: "",
+  active: "on",
+};
+res = await get("/hr/templates/new", { method: "POST", body: multipart({ ...tplFields, offsetDays: "999", titleJa: "" }) });
+html = plain(await res.text());
+check(html.includes("Japanese title is required") && html.includes("between -60 and 365"), "invalid template shows field errors");
+res = await get("/hr/templates/new", { method: "POST", body: multipart(tplFields) });
+check([303, 307].includes(res.status) && (res.headers.get("location") ?? "").includes("/hr/templates?saved=created"), "adding a template redirects to the list", `${res.status} ${res.headers.get("location")}`);
+html = await text("/hr/templates?saved=created");
+check(html.includes("Template added.") && html.includes("E2E collect staff ID card") && html.includes("2 days after the start date"), "new template is listed");
+
+// 15. Reorder: move it up one place in the Company group.
+const companyOrder = (page) => {
+  const section = page.slice(page.indexOf(">Company "));
+  return [...section.matchAll(/href="\/hr\/templates\/[^"]+"[^>]*>([^<]+)</g)].map((m) => m[1]);
+};
+const orderBefore = companyOrder(await text("/hr/templates"));
+res = await clickForm("/hr/templates", 'Move &quot;E2E collect staff ID card&quot; up');
+const orderAfter = companyOrder(await text("/hr/templates"));
+check(
+  orderBefore.at(-1) === "E2E collect staff ID card" && orderAfter.at(-2) === "E2E collect staff ID card",
+  "↑ moves the template up one place",
+  `${orderBefore.slice(-2).join(" | ")} → ${orderAfter.slice(-2).join(" | ")}`,
+);
+
+// 16. A new hire gets the active template; after deactivating it, the next hire doesn't.
+async function addHire(email) {
+  const page = await text("/hr/employees/new");
+  const r = await get("/hr/employees/new", {
+    method: "POST",
+    body: multipart({ ...formInputs(page).fields, ...hire, fullName: email, email, hasDependents: "" }),
+  });
+  const id = /\/hr\/employees\/([^/?]+)/.exec(r.headers.get("location") ?? "")?.[1];
+  return text(`/hr/employees/${id}`);
+}
+html = await addHire("tpl-on@example.com");
+check(html.includes("E2E collect staff ID card"), "a new hire gets the new active template");
+res = await clickForm("/hr/templates", ">Deactivate<", ">E2E collect staff ID card<");
+html = await text("/hr/templates");
+check(/>E2E collect staff ID card<[\s\S]*?>(Active|Inactive)</.exec(html)?.[1] === "Inactive", "deactivate marks the template inactive");
+html = await addHire("tpl-off@example.com");
+check(!html.includes("E2E collect staff ID card"), "a hire added after deactivation doesn't get it");
+
+// 17. Edit page and unknown template.
+const tplId = /href="\/hr\/templates\/([^"]+)"[^>]*>E2E collect staff ID card/.exec(await text("/hr/templates"))?.[1];
+html = await text(`/hr/templates/${tplId}`);
+check(html.includes("e2e-collect-staff-id-card") && html.includes('value="E2E collect staff ID card"'), "edit page shows the template and its fixed key");
+html = await text("/hr/templates/does-not-exist");
+check(html.includes("Checklist template not found"), "unknown template shows 'not found'");
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);

@@ -1,6 +1,7 @@
 // Acceptance spec for the v1 features that are NOT built yet (every case is `todo`).
 // As each feature is built, turn its todos into real tests against the code in src/ and delete them here.
-// Built so far: HR employee tracker (tests/db/employees.test.ts, tests/e2e/hr-tracker.e2e.mjs).
+// Built so far: HR employee tracker and checklist templates (tests/db/employees.test.ts,
+// tests/db/templates.test.ts, tests/e2e/hr-tracker.e2e.mjs).
 import { describe, it } from "vitest";
 
 describe("Auth & roles", () => {
@@ -10,8 +11,8 @@ describe("Auth & roles", () => {
   it.todo("Employee cannot read another employee's tasks or conversations");
 });
 
-describe("Checklist templates & tasks (UI)", () => {
-  it.todo("HR can create, edit, reorder and deactivate templates");
+describe("Checklist tasks (employee UI)", () => {
+  // HR template management is built: tests/db/templates.test.ts and the e2e checks.
   it.todo("hire can change their own task's status (HR already can: changeTaskStatusAction)");
 });
 
